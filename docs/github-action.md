@@ -46,7 +46,7 @@ The action propagates the CLI exit code:
 | `1` | One or more findings at or above `fail-on`. |
 | `2` | Usage, config or connection error — also used for an invalid `mode`/`fail-on` or missing `check` inputs. |
 
-With `fail-on: never` the job always exits `0`, which is useful for surfacing annotations without blocking a PR.
+With `fail-on: never`, findings never fail the job, which is useful for surfacing annotations without blocking a PR. Usage, configuration and connection errors still exit `2`. To block merges on errors, use `fail-on: error` and make the job a required status check.
 
 ## Check mode against a self-hosted instance
 
