@@ -202,14 +202,18 @@ Every rule has a full page in [`docs/rules.md`](docs/rules.md) with its trigger,
 | [ED215](docs/rules.md#ed215) | info | Winner ready to ship | A variant has ≥ 95% chance to beat control. |
 | [ED216](docs/rules.md#ed216) | info | Results are stale | Running-experiment results are older than 24 hours. |
 
-## How Flagsmith is used
+## How we use Flagsmith
 
 Flagsmith is not a peripheral dependency here — it is the system under test, and every live rule reads real Flagsmith state.
 
-- **Self-hosted Flagsmith** via `starter/docker-compose.yml`: API + UI on http://localhost:8000, Postgres, and the task processor that computes experiment results, with `EXPERIMENTATION_ENABLED: 'true'`.
-- **Admin API** — `check` issues read-only `GET` requests against `environments/{envKey}/`, `warehouse-connections/`, warehouse `events/`, `experiments/` (list, detail and results) and `experiment-metrics/`, authenticated with an **Organisation API key** sent as `Authorization: Api-Key <key>`.
+- **Self-hosted Docker stack** — `starter/docker-compose.yml` runs the Flagsmith API + UI on http://localhost:8000, Postgres, and the task processor that computes experiment results, with `EXPERIMENTATION_ENABLED: 'true'`.
+- **Experimentation (beta)** — enabled via `EXPERIMENTATION_ENABLED: 'true'`; live rules read experiments, rollouts, variations and results through the beta API.
+- **Multivariate flags and variation keys** — the demo flag `pricing_cta` is a real multivariate flag; ED205 flags keyless variations and the seed script repairs them.
+- **The "Flagsmith database" warehouse** — the self-hosted ingestion target that makes experiments work with zero external infrastructure; `check` reads its connection status and event listing.
+- **Experiment metrics** — the seed creates the "Signup completed" metric (`occurrence`, direction `up`) on the `signup_completed` event; ED206/ED207 reconcile code events against it.
+- **The Admin API** — `check` issues read-only `GET` requests against `environments/{envKey}/`, `warehouse-connections/`, warehouse `events/`, `experiments/` (list, detail and results) and `experiment-metrics/`, authenticated with an **Organisation API key** sent as `Authorization: Api-Key <key>`. Writes happen only in the seed script (`POST`/`PUT`).
 - **The official `@flagsmith/nodejs` SDK** — the demo shop uses `getExperimentFlag()` for exposures, `trackEvent()` for conversions and `close()` to flush buffered events; `simulate` drives the same SDK to generate synthetic traffic.
-- **The seed script** creates a real multivariate flag (`pricing_cta`), a real "Flagsmith database" warehouse, a real metric (`signup_completed`) and a real, started experiment (`Pricing CTA test`) — so the doctor is checking a genuine Flagsmith setup, not mocks.
+- **The results dashboard** — after "Refresh results", Flagsmith computes the per-variant `n`, conversion rate, lift, confidence interval and chance to win that ED213–ED216 read back and report.
 
 ## GitHub Action
 
@@ -299,6 +303,40 @@ Track 03 ("Build on Open Source Flagsmith") judges self-hosted Flagsmith, integr
 - **Easy to reuse** — one-command stack, idempotent seed script, two example apps, MIT license, CI-ready, and a zero-config `scan` that needs no Flagsmith credentials.
 
 Against the scorecard: **Flagsmith is core** (it is the system under test and every live rule reads real Flagsmith state); **it solves a real problem** (silent experiment failures are documented by Flagsmith itself); **the creative angle** is treating experiment setup like lint — finding the misconfiguration the dashboard cannot show you; and the **demo video** walks the problem → findings → fix → clean report → winner story end to end.
+
+## Track 01: the demo experiment
+
+The starter kit also runs a complete Flagsmith experiment, which is what Track 01 asks for: hypothesis, variants, split, metric, events and results.
+
+- **Flag:** `pricing_cta` (multivariate)
+- **Hypothesis:** "Showing the annual plan first increases signups"
+- **Variants:** `control` (monthly plan shown first) and `annual_first` (annual plan shown first)
+- **Split:** 50/50, rollout 100%
+- **Metric:** "Signup completed" (aggregation `occurrence`, direction `up`) on the `signup_completed` event, sent by `trackEvent` on `POST /signup`
+- **Exposures:** recorded automatically by `getExperimentFlag` as `$flag_exposure`
+
+**Traffic is synthetic**, generated through the official `@flagsmith/nodejs` SDK (the submission form states simulated traffic is fine). The numbers below are from a clean seed on a fresh starter stack (self-hosted Flagsmith 2.295.2):
+
+| Variant | Identities (`n`) | Conversions | Conversion rate |
+| --- | --- | --- | --- |
+| `control` | 302 | 25 | 8.3% |
+| `annual_first` | 298 | 63 | 21.1% |
+
+![Flagsmith results page for the Pricing CTA test: annual_first wins with over 99% probability](docs/screenshots/01-experiment-results.png)
+
+Flagsmith's results page reports **lift +155.4%** (95% CI +44.2% to +266.6%) and a **99.7% chance to beat control**. `node dist/cli.js check examples/demo-shop` then reports **ED215 "Winner ready to ship"**.
+
+Reproduce it:
+
+```sh
+export FLAGSMITH_API_URL=http://localhost:8000
+export FLAGSMITH_API_KEY=<your-organisation-api-key>
+npm run seed                                        # clean experiment, 2 arms
+export FLAGSMITH_ENVIRONMENT_KEY=<printed-environment-key>
+node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates control=0.08,annual_first=0.20 --yes
+# in the dashboard: open "Pricing CTA test" → Refresh results
+node dist/cli.js check examples/demo-shop           # reports ED215 "Winner ready to ship"
+```
 
 ## Development
 
