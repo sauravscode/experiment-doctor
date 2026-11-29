@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { extractFile } from '../../src/scan/extract.js';
-import { parseSource } from '../../src/scan/parse.js';
+import { classifyFile, parseSource } from '../../src/scan/parse.js';
+import { runRules } from '../../src/rules/index.js';
 import type { SdkKind } from '../../src/scan/types.js';
+import { emptyFacts } from '../helpers/facts.js';
 
 function extract(
   source: string,
@@ -264,6 +266,109 @@ describe('extractFile method calls', () => {
       'b',
       'c',
     ]);
+  });
+
+  it('skips a direct object literal first argument to trackEvent', () => {
+    const source = [
+      "appInsights.trackEvent({ name: 'checkout' });",
+      "flagsmith.trackEvent('x', { identifier: id });",
+    ].join('\n');
+    const facts = extract(source, { sdk: 'js' });
+
+    expect(facts.trackEventCalls).toEqual([
+      expect.objectContaining({ name: 'x', argCount: 2, sdk: 'js' }),
+    ]);
+    expect(facts.trackEventCalls).toHaveLength(1);
+  });
+});
+
+describe('extractFile identity evidence from init options', () => {
+  it('records an identify fact for a js-style init with identity', () => {
+    const facts = extract("flagsmith.init({ environmentID: 'k', identity: userId });", { sdk: 'js' });
+    expect(facts.clientInits).toHaveLength(1);
+    expect(facts.identifyCalls).toEqual([
+      { file: 'src/app.ts', line: 1, column: 1, sdk: 'js' },
+    ]);
+  });
+
+  it('accepts a shorthand identity property', () => {
+    const facts = extract('flagsmith.init({ environmentID, identity });', { sdk: 'js' });
+    expect(facts.identifyCalls).toEqual([
+      { file: 'src/app.ts', line: 1, column: 1, sdk: 'js' },
+    ]);
+  });
+
+  it('derives no identity from spread, missing environmentID, unknown/node files, or node constructors', () => {
+    expect(
+      extract("flagsmith.init({ ...base, environmentID: 'k' });", { sdk: 'js' }).identifyCalls,
+    ).toHaveLength(0);
+    expect(
+      extract("flagsmith.init({ identity: 'u' });", { sdk: 'js' }).identifyCalls,
+    ).toHaveLength(0);
+    expect(
+      extract("flagsmith.init({ environmentID: 'k', identity: 'u' });", { sdk: 'unknown' })
+        .identifyCalls,
+    ).toHaveLength(0);
+    expect(
+      extract("flagsmith.init({ environmentID: 'k', identity: 'u' });", { sdk: 'node' }).identifyCalls,
+    ).toHaveLength(0);
+    expect(
+      extract("new Flagsmith({ environmentKey: 'k', identity: 'u' });", { sdk: 'node' }).identifyCalls,
+    ).toHaveLength(0);
+  });
+});
+
+describe('provider identity reaches ED107', () => {
+  const withIdentity = [
+    "import { FlagsmithProvider, useExperiment } from '@flagsmith/flagsmith/react';",
+    'export function App() {',
+    "  useExperiment('pricing_cta');",
+    "  return <FlagsmithProvider options={{ environmentID: 'env', enableEvents: true, identity: 'user_42' }}>hi</FlagsmithProvider>;",
+    '}',
+  ].join('\n');
+  const withoutIdentity = withIdentity.replace(", identity: 'user_42'", '');
+
+  function factsFor(source: string) {
+    const sf = parseSource('app.tsx', source);
+    const sdk = classifyFile(sf);
+    return { sdk, fileFacts: extractFile(sf, 'src/app.tsx', sdk) };
+  }
+
+  it('records one provider identity fact and clears ED107', () => {
+    const { sdk, fileFacts } = factsFor(withIdentity);
+
+    expect(sdk).toBe('react');
+    expect(fileFacts.clientInits).toHaveLength(1);
+    expect(fileFacts.clientInits[0]).toMatchObject({ sdk: 'react' });
+    expect(fileFacts.experimentFlagCalls).toEqual([
+      expect.objectContaining({ kind: 'useExperiment', sdk: 'react', name: 'pricing_cta' }),
+    ]);
+    expect(fileFacts.identifyCalls).toHaveLength(1);
+    expect(fileFacts.identifyCalls[0]).toMatchObject({
+      file: 'src/app.tsx',
+      sdk: 'react',
+      line: fileFacts.clientInits[0]!.line,
+      column: fileFacts.clientInits[0]!.column,
+    });
+
+    const findings = runRules(emptyFacts(fileFacts), null);
+    expect(findings.filter((f) => f.ruleId === 'ED107')).toHaveLength(0);
+  });
+
+  it('fires one ED107 warning when the provider identity option is omitted', () => {
+    const { sdk, fileFacts } = factsFor(withoutIdentity);
+
+    expect(sdk).toBe('react');
+    expect(fileFacts.clientInits).toHaveLength(1);
+    expect(fileFacts.experimentFlagCalls).toEqual([
+      expect.objectContaining({ kind: 'useExperiment', sdk: 'react', name: 'pricing_cta' }),
+    ]);
+    expect(fileFacts.identifyCalls).toHaveLength(0);
+
+    const findings = runRules(emptyFacts(fileFacts), null);
+    const ed107 = findings.filter((f) => f.ruleId === 'ED107');
+    expect(ed107).toHaveLength(1);
+    expect(ed107[0]).toMatchObject({ severity: 'warning' });
   });
 });
 

@@ -44,6 +44,7 @@ export async function scan(root: string, opts: ScanOptions = {}): Promise<CodeFa
     dependencies: [],
   };
 
+  let hasRecognisedSource = false;
   for (const relPath of sourceRelPaths) {
     let sf: ReturnType<typeof parseFile>;
     try {
@@ -53,6 +54,9 @@ export async function scan(root: string, opts: ScanOptions = {}): Promise<CodeFa
       continue;
     }
     const sdk = classifyFile(sf);
+    if (sdk !== 'unknown') {
+      hasRecognisedSource = true;
+    }
     const fileFacts = extractFile(sf, relPath, sdk);
     facts.clientInits.push(...fileFacts.clientInits);
     facts.experimentFlagCalls.push(...fileFacts.experimentFlagCalls);
@@ -63,5 +67,15 @@ export async function scan(root: string, opts: ScanOptions = {}): Promise<CodeFa
   }
 
   facts.dependencies = await readPackageDependencies(absRoot, packageJsonRelPaths);
+
+  if (!hasRecognisedSource && facts.dependencies.length === 0) {
+    facts.clientInits = [];
+    facts.experimentFlagCalls = [];
+    facts.trackEventCalls = [];
+    facts.flagReadCalls = [];
+    facts.identifyCalls = [];
+    facts.flushCalls = [];
+  }
+
   return facts;
 }

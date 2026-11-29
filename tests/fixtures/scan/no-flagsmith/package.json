@@ -1,0 +1,7 @@
+{
+  "name": "no-flagsmith-fixture",
+  "version": "1.0.0",
+  "dependencies": {
+    "mixpanel-browser": "^2.49.0"
+  }
+}

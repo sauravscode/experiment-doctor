@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scan } from '../../src/scan/index.js';
+import { runRules } from '../../src/rules/index.js';
 
 const fixtureRoot = path.resolve(import.meta.dirname, '../fixtures/scan/extract');
 
@@ -89,5 +90,65 @@ describe('scan integration on committed fixtures', () => {
 
     expect(facts.clientInits).toHaveLength(3);
     expect(skipped).toEqual([]);
+  });
+});
+
+describe('scan false-positive gating', () => {
+  it('reports only ED105 info when no Flagsmith evidence exists', async () => {
+    const root = path.resolve(import.meta.dirname, '../fixtures/scan/no-flagsmith');
+    const facts = await scan(root);
+
+    expect(facts.root).toBe(root);
+    expect(facts.filesScanned).toBe(2);
+    expect(facts.dependencies).toEqual([]);
+    expect(facts.clientInits).toEqual([]);
+    expect(facts.experimentFlagCalls).toEqual([]);
+    expect(facts.trackEventCalls).toEqual([]);
+    expect(facts.flagReadCalls).toEqual([]);
+    expect(facts.identifyCalls).toEqual([]);
+    expect(facts.flushCalls).toEqual([]);
+
+    const findings = runRules(facts, null);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      ruleId: 'ED105',
+      severity: 'info',
+      message: 'No Flagsmith SDK usage found',
+    });
+  });
+
+  it('keeps aggregate facts when a package.json declares a Flagsmith dependency', async () => {
+    const root = path.resolve(import.meta.dirname, '../fixtures/scan/dependency-only');
+    const facts = await scan(root);
+
+    expect(facts.dependencies).toEqual([
+      expect.objectContaining({ name: '@flagsmith/nodejs', range: '^9.4.0' }),
+    ]);
+    expect(facts.trackEventCalls).toEqual([
+      expect.objectContaining({ name: 'signup_completed', sdk: 'unknown', argCount: 2 }),
+    ]);
+    expect(facts.trackEventCalls).toHaveLength(1);
+  });
+
+  it('gates on import evidence regardless of discovery order, and isolates scans', async () => {
+    const root = path.resolve(import.meta.dirname, '../fixtures/scan/import-evidence');
+
+    const facts = await scan(root);
+    expect(facts.trackEventCalls).toEqual([
+      expect.objectContaining({ name: 'purchase', sdk: 'unknown', argCount: 1 }),
+    ]);
+    expect(facts.dependencies).toEqual([]);
+
+    const gated = await scan(root, { ignore: ['z.js'] });
+    expect(gated.trackEventCalls).toEqual([]);
+    expect(gated.dependencies).toEqual([]);
+
+    const findings = runRules(gated, null);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      ruleId: 'ED105',
+      severity: 'info',
+      message: 'No Flagsmith SDK usage found',
+    });
   });
 });

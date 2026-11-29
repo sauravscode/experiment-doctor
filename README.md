@@ -287,8 +287,9 @@ Be honest about what this is and is not:
 - **JS/TS only** — Node, browser JS and React SDKs. Python, Java, Go and Flutter SDKs are not analysed.
 - **Experimentation is a beta Flagsmith feature** and its API may change.
 - **Remote evaluation only** — Flagsmith Experimentation does not support local evaluation yet.
-- **Static analysis is heuristic** — method calls are matched by property name on any receiver, so a `foo.getExperimentFlag(...)` counts as a Flagsmith call.
+- **Static analysis is heuristic** — a recognised Flagsmith dependency or SDK import anywhere under the scan root enables experiment-call detection across that root. Another library's `trackEvent('name')` can then count as a Flagsmith event, including in a sibling workspace. With neither form of evidence, a default static scan reports only "No Flagsmith SDK usage found". This can miss SDKs supplied as browser globals.
 - **Names must be statically resolvable** — a flag/event name is only verified when it is a string literal or a same-file top-level `const`. Imported constants count as dynamic and emit ED106.
+- **ED102 needs a statically resolvable API URL** — the scanner checks `api` for JS/React and `apiUrl` for Node. If the URL comes from an environment variable, the scanner cannot determine the host and skips ED102. For the Flagsmith-database warehouse, check that `eventProcessorConfig.eventsApiUrl` points to `<your-flagsmith-origin>/api/`.
 - **`.close()` is ambiguous** — in a file that imports the Node SDK, any `.close()` call (such as `server.close()`) counts as flushing the client, which can hide ED109.
 - **ED207 depends on the warehouse event listing** and is skipped when the warehouse does not support it.
 - **Tested against self-hosted Flagsmith `2.295.2`** only.

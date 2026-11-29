@@ -136,7 +136,7 @@ ED106  server.js:198:9  Dynamic name cannot be verified
 
 **Severity:** warning
 
-**Fires when:** some experiment flag call is in a `js` or `react`-classified file and there are no `identify()` calls.
+**Fires when:** the scan finds a JS/React experiment call and no identification evidence anywhere in the scan. An explicit `identify()` call recognised by the scanner counts. An `identity` option written directly in a recognised `flagsmith.init({...})` or `FlagsmithProvider` options object in a JS/React-classified file also counts. The scanner checks for the option’s presence and cannot verify its runtime value.
 
 **Why it matters:** in the JS/React SDKs, exposures are skipped for anonymous users unless an identity has been set. You get varied UI but no recorded exposure data.
 

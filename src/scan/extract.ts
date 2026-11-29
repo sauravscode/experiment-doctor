@@ -54,6 +54,13 @@ function hasSpread(obj: ts.ObjectLiteralExpression): boolean {
   return obj.properties.some((member) => ts.isSpreadAssignment(member));
 }
 
+/** True when the object has a direct `identity` property assignment or shorthand. */
+function hasIdentityProperty(obj: ts.ObjectLiteralExpression): boolean {
+  const member = propertyNamed(obj, 'identity');
+  if (member === undefined) return false;
+  return ts.isPropertyAssignment(member) || ts.isShorthandPropertyAssignment(member);
+}
+
 function readEnableEvents(obj: ts.ObjectLiteralExpression): ClientInit['enableEvents'] {
   const prop = propertyNamed(obj, 'enableEvents');
   if (prop !== undefined) {
@@ -156,6 +163,9 @@ function maybeInitCall(ctx: ExtractContext, node: ts.CallExpression): void {
     sdk: ctx.sdk,
     ...clientInitStates(options, ctx.consts, 'api'),
   });
+  if ((ctx.sdk === 'js' || ctx.sdk === 'react') && hasIdentityProperty(options)) {
+    ctx.facts.identifyCalls.push({ ...loc(ctx, node), sdk: ctx.sdk });
+  }
 }
 
 /** `<FlagsmithProvider options={{ environmentID: ... }} ...>` — react init. */
@@ -186,6 +196,9 @@ function maybeReactInit(ctx: ExtractContext, node: ts.JsxAttribute): void {
     sdk: ctx.sdk,
     ...clientInitStates(options, ctx.consts, 'api'),
   });
+  if ((ctx.sdk === 'js' || ctx.sdk === 'react') && hasIdentityProperty(options)) {
+    ctx.facts.identifyCalls.push({ ...loc(ctx, element), sdk: ctx.sdk });
+  }
 }
 
 const EXPERIMENT_CALL_KINDS = new Map<string, ExperimentFlagCallKind>([
@@ -225,6 +238,12 @@ function maybeMethodCall(ctx: ExtractContext, node: ts.CallExpression): void {
     }
 
     if (name === 'trackEvent') {
+      const firstArg = node.arguments[0];
+      if (firstArg !== undefined && ts.isObjectLiteralExpression(firstArg)) {
+        // An object literal in argument zero is an unrelated telemetry API
+        // shape (e.g. appInsights.trackEvent({ name })); skip it.
+        return;
+      }
       // trackEvent is recorded in every file.
       ctx.facts.trackEventCalls.push(baseNamedCall(ctx, node));
       return;

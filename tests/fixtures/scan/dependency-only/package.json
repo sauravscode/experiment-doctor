@@ -1,0 +1,7 @@
+{
+  "name": "dependency-only-fixture",
+  "version": "1.0.0",
+  "dependencies": {
+    "@flagsmith/nodejs": "^9.4.0"
+  }
+}
