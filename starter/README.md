@@ -47,3 +47,5 @@ docker compose -f starter/docker-compose.yml down -v
 `starter/.env.example` documents the three secrets. The compose file ships
 dev-only defaults so `up -d` works with zero setup — copy `.env.example` to
 `.env` and change them for anything real.
+
+> Docker publishes host ports 8000 and 8001 on `127.0.0.1` only because the starter ships with development-only secrets.

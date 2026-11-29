@@ -25,16 +25,30 @@ const apiKey = process.env.FLAGSMITH_API_KEY;
 const broken = process.argv.includes('--broken');
 
 if (!apiKey) {
-  process.stderr.write(
+  writeError(
     'FLAGSMITH_API_KEY is required.\n' +
       'Create one in the Flagsmith UI at http://localhost:8000:\n' +
       '  Organisation Settings -> API Keys -> Create API Key (admin).\n' +
       'Then re-run with:\n' +
       '  FLAGSMITH_API_KEY=<your-organisation-api-key> npm run seed' +
-      (broken ? ' -- --broken' : '') +
-      '\n',
+      (broken ? ' -- --broken' : ''),
   );
   process.exit(1);
+}
+
+/** Replace every literal occurrence of the Organisation API key in output. */
+function redact(text) {
+  return apiKey ? String(text).split(apiKey).join('***') : text;
+}
+
+/** Write one line to stderr with the Organisation API key redacted. */
+function writeError(message) {
+  process.stderr.write(redact(`${message}\n`));
+}
+
+/** Write one line to stdout with the Organisation API key redacted. */
+function log(message) {
+  process.stdout.write(redact(`${message}\n`));
 }
 
 /** Normalise the admin base URL to `<origin>/api/v1/`. */
@@ -46,7 +60,27 @@ function apiBase(raw) {
   return `${base}/`;
 }
 
-const base = apiBase(rawApiUrl);
+/** Fixed placeholder used when a request URL cannot be parsed safely. */
+const INVALID_URL_PLACEHOLDER = '<invalid URL>';
+
+/** Parse and validate FLAGSMITH_API_URL once, before any request is sent. */
+let base;
+let allowedOrigin;
+{
+  const normalized = apiBase(rawApiUrl);
+  try {
+    const parsed = new URL(normalized);
+    const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (!isHttp || parsed.username !== '' || parsed.password !== '') {
+      throw new Error('FLAGSMITH_API_URL must be HTTP(S) and credential-free');
+    }
+    base = normalized;
+    allowedOrigin = parsed.origin;
+  } catch {
+    writeError('FLAGSMITH_API_URL must be a valid HTTP(S) URL without embedded credentials.');
+    process.exit(1);
+  }
+}
 
 class SeedError extends Error {
   constructor(method, url, status, body) {
@@ -59,9 +93,31 @@ class SeedError extends Error {
   }
 }
 
-/** Perform one Admin API request. Never returns the API key. */
+/** Build a diagnostic-only URL: origin + pathname (no credentials, query, fragment). */
+function displayUrl(resolved) {
+  return `${resolved.origin}${resolved.pathname}`;
+}
+
+/** Perform one Admin API request. Never returns or leaks the API key. */
 async function api(method, path, body) {
-  const url = /^https?:\/\//i.test(path) ? path : `${base}${path}`;
+  let resolved;
+  try {
+    resolved = new URL(path, base);
+  } catch {
+    throw new SeedError(method, INVALID_URL_PLACEHOLDER, null, 'invalid request URL');
+  }
+
+  const isHttp = resolved.protocol === 'http:' || resolved.protocol === 'https:';
+  const hasCredentials = resolved.username !== '' || resolved.password !== '';
+  if (!isHttp || hasCredentials || resolved.origin !== allowedOrigin) {
+    throw new SeedError(
+      method,
+      displayUrl(resolved),
+      null,
+      'refusing to send the API key to a different origin than FLAGSMITH_API_URL',
+    );
+  }
+
   const headers = {
     Authorization: `Api-Key ${apiKey}`,
     Accept: 'application/json',
@@ -72,13 +128,18 @@ async function api(method, path, body) {
 
   let response;
   try {
-    response = await fetch(url, {
+    response = await fetch(resolved.href, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual',
     });
-  } catch (error) {
-    throw new SeedError(method, url, null, error instanceof Error ? error.message : String(error));
+  } catch {
+    throw new SeedError(method, displayUrl(resolved), null, 'network error');
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new SeedError(method, displayUrl(resolved), response.status, 'the seed requires the direct API URL');
   }
 
   const text = await response.text();
@@ -88,16 +149,16 @@ async function api(method, path, body) {
   } catch {
     json = null;
   }
-  return { status: response.status, ok: response.ok, json, text, url };
+  return { status: response.status, ok: response.ok, json, displayUrl: displayUrl(resolved) };
 }
 
 /** A request that must succeed, or return one of the allowed statuses (e.g. 409). */
 async function expectOk(method, path, body, allowedStatuses = []) {
-  const { status, ok, json, text, url } = await api(method, path, body);
+  const { status, ok, json, displayUrl } = await api(method, path, body);
   if (ok || allowedStatuses.includes(status)) {
     return json;
   }
-  throw new SeedError(method, url, status, text);
+  throw new SeedError(method, displayUrl, status, 'unexpected HTTP status');
 }
 
 /** Fetch every page of a paginated endpoint (also accepts a plain JSON array). */
@@ -105,9 +166,9 @@ async function getAllPages(path) {
   const items = [];
   let url = path;
   for (let page = 0; url !== null && page < 50; page++) {
-    const { ok, status, json, text, url: fetchedUrl } = await api('GET', url);
+    const { ok, status, json, displayUrl } = await api('GET', url);
     if (!ok) {
-      throw new SeedError('GET', fetchedUrl, status, text);
+      throw new SeedError('GET', displayUrl, status, 'unexpected HTTP status');
     }
     if (Array.isArray(json)) {
       items.push(...json);
@@ -118,25 +179,21 @@ async function getAllPages(path) {
       url = json.next ?? null;
       continue;
     }
-    throw new SeedError('GET', fetchedUrl, status, text ?? 'unexpected response shape');
+    throw new SeedError('GET', displayUrl, status, 'unexpected response shape');
   }
   return items;
 }
 
 /** Fetch a plain JSON array endpoint (projects and warehouse connections). */
 async function getArray(path) {
-  const { ok, status, json, text, url } = await api('GET', path);
+  const { ok, status, json, displayUrl } = await api('GET', path);
   if (!ok) {
-    throw new SeedError('GET', url, status, text);
+    throw new SeedError('GET', displayUrl, status, 'unexpected HTTP status');
   }
   if (!Array.isArray(json)) {
-    throw new SeedError('GET', url, status, 'expected a JSON array');
+    throw new SeedError('GET', displayUrl, status, 'expected a JSON array');
   }
   return json;
-}
-
-function log(message) {
-  process.stdout.write(`${message}\n`);
 }
 
 async function main() {
@@ -144,9 +201,7 @@ async function main() {
   const organisations = await getAllPages('organisations/');
   const organisation = organisations[0];
   if (!organisation) {
-    process.stderr.write(
-      'No organisation found. Create one in the Flagsmith UI (http://localhost:8000), then re-run.\n',
-    );
+    writeError('No organisation found. Create one in the Flagsmith UI (http://localhost:8000), then re-run.');
     process.exit(1);
   }
   log(`— organisation "${organisation.name ?? organisation.id}" (id ${organisation.id})`);
@@ -163,14 +218,12 @@ async function main() {
       project = await expectOk('POST', 'projects/', { name: projectName, organisation: organisation.id });
     } catch (error) {
       if (error instanceof SeedError && error.status === 403) {
-        const original = typeof error.body === 'string' && error.body.length > 0 ? ` Original response: ${error.body}` : '';
         throw new SeedError(
           error.method,
           error.url,
           error.status,
           'Flagsmith refused to create a project (HTTP 403). ' +
-            'A self-hosted organisation on the free plan allows one project; reuse or delete the existing project, or use an organisation that has none.' +
-            original,
+            'A self-hosted organisation on the free plan allows one project; reuse or delete the existing project, or use an organisation that has none.',
         );
       }
       throw error;
@@ -403,12 +456,12 @@ async function main() {
 
 main().catch((error) => {
   if (error instanceof SeedError) {
-    process.stderr.write(`✗ ${error.method} ${error.url} -> ${error.status ?? 'network error'}\n`);
+    writeError(`✗ ${error.method} ${error.url} -> ${error.status ?? 'network error'}`);
     if (typeof error.body === 'string' && error.body.length > 0) {
-      process.stderr.write(`${error.body}\n`);
+      writeError(error.body);
     }
   } else {
-    process.stderr.write(`✗ ${error instanceof Error ? error.message : String(error)}\n`);
+    writeError('unexpected error');
   }
   process.exit(1);
 });

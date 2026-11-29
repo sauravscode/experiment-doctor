@@ -50,7 +50,7 @@ services:
     image: docker.flagsmith.com/flagsmith/flagsmith:2.295.2
     command: ["serve"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       migrate-db:
         condition: service_completed_successfully
@@ -61,7 +61,7 @@ services:
     image: docker.flagsmith.com/flagsmith/flagsmith:2.295.2
     command: ["run-task-processor"]
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     depends_on:
       migrate-db:
         condition: service_completed_successfully
