@@ -24,7 +24,7 @@ JS/TS developers and teams running Flagsmith Experimentation, especially on self
 
 1. **Scan** — `expdoctor scan` reads your JS/TS and package.json offline (ED101–ED110).
 2. **Check live** — `expdoctor check` reads your experiments, metrics, variations, warehouse and results through read-only Admin API GETs (ED111, ED201–ED216).
-3. **Fix** — every finding explains the problem, gives the fix and a Flagsmith docs link, and points to `file:line:col` when it is in code.
+3. **Fix** — each finding explains the problem and gives a fix. The text report includes a Flagsmith docs link and a `file:line:col` location when each is available.
 4. **Gate** — the GitHub Action annotates pull requests and fails the job on errors.
 
 Plus a one-command self-hosted starter (Docker Compose, idempotent seed, traffic simulator, a broken and a fixed example shop).
@@ -48,7 +48,7 @@ See the results page in [`docs/screenshots/01-experiment-results.png`](docs/scre
 
 **What you get**
 
-- `expdoctor scan` (offline static analysis) and `expdoctor check` (adds live Flagsmith Admin API checks) — 27 checks, each with an explanation, a fix and a `file:line:col` when the finding is in code. ED101–ED110 run offline; ED111 and ED201–ED216 need a live Flagsmith instance.
+- `expdoctor scan` (offline static analysis) and `expdoctor check` (adds live Flagsmith Admin API checks) — 27 checks; each finding includes an explanation and fix, with `file:line:col` when a source location is available. ED101–ED110 run offline; ED111 and ED201–ED216 need a live Flagsmith instance.
 - `expdoctor simulate` — deterministic synthetic traffic through the official `@flagsmith/nodejs` SDK (requires `--yes`).
 - A one-command **self-hosted starter stack**, an idempotent **seed script**, a clean and a broken **example shop**, and a composite **GitHub Action** for CI annotations.
 
@@ -56,7 +56,7 @@ See the results page in [`docs/screenshots/01-experiment-results.png`](docs/scre
 
 Prerequisites: Node.js ≥ 22.12 (for the CLI) and Docker (for the self-hosted steps).
 
-### 1. Try it offline (30 seconds, no Docker, no account)
+### 1. Try it offline (no Docker, no account)
 
 ```sh
 git clone https://github.com/sauravscode/experiment-doctor.git
@@ -65,6 +65,8 @@ npm ci            # also builds the CLI
 node dist/cli.js scan examples/broken-shop   # 6 findings, exit 1
 node dist/cli.js scan examples/demo-shop     # No problems found, exit 0
 ```
+
+Cloning and a first install normally need network access. Once `npm ci` has built the CLI, both example scans run offline. The broken-shop scan took under a second in our measured run.
 
 ### 2. Run the full self-hosted experiment
 
@@ -89,13 +91,15 @@ export FLAGSMITH_ENVIRONMENT_KEY=paste-your-environment-key
 node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates control=0.08,annual_first=0.20 --yes
 ```
 
-In the Flagsmith dashboard, click **Refresh results** on the experiment, then check everything:
+In the Flagsmith dashboard, click **Refresh** in the **Results** section on the experiment, then check everything:
 
 ```sh
 node dist/cli.js check examples/demo-shop
 ```
 
 ### 3. See it catch live bugs
+
+The fresh broken report below uses a separate, freshly seeded stack before simulation or results refresh; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the disposable-stack procedure.
 
 `examples/broken-shop` is the demo shop with six silent failure modes injected. Seed the broken variation and scan it — the scan is entirely offline:
 
@@ -197,7 +201,7 @@ ED212  -  Results not computed yet
 5 error(s), 3 warning(s), 2 info
 ```
 
-After the fixes (`npm run seed` repairs the key; `examples/demo-shop` fixes the code), synthetic traffic and a results refresh, `node dist/cli.js check examples/demo-shop` prints `No problems found.` (exit 0), or `ED215 Winner ready to ship` once a variant reaches a 95% chance to beat control.
+After the fixes (`npm run seed` repairs the key; `examples/demo-shop` fixes the code), synthetic traffic and a results refresh, `node dist/cli.js check examples/demo-shop` prints `No problems found.` (exit 0), or `ED215 Winner ready to ship` once a variant reaches a 95% chance to beat control on the primary metric — unless a sample-ratio mismatch or results older than 24 hours on a running experiment suppress it.
 
 ## Rules
 
@@ -207,7 +211,7 @@ Every rule has a full page in [`docs/rules.md`](docs/rules.md) with its trigger,
 | --- | --- | --- | --- |
 | [ED101](docs/rules.md#ed101) | error | Events are not enabled | A client init has `enableEvents: false` (or missing) while experiment API calls exist. |
 | [ED102](docs/rules.md#ed102) | error | Events will be sent to Flagsmith Cloud | A literal self-hosted API URL with no `eventsApiUrl`, so events go to `https://events.api.flagsmith.com/`. |
-| [ED103](docs/rules.md#ed103) | warning | Events URL has an extra path | `eventsApiUrl` ends in `/v1/events` or `/api/v1`, which the SDK appends itself. |
+| [ED103](docs/rules.md#ed103) | warning | Events URL has an extra path | The configured events URL's path ends in `/v1/events` or `/api/v1`, ignoring trailing slashes. The SDK appends `v1/events`, giving the request an extra path segment. |
 | [ED104](docs/rules.md#ed104) | error | Reserved event name | A `trackEvent` name starts with `$`. |
 | [ED105](docs/rules.md#ed105) | info | No Flagsmith client initialisation found | Experiment API calls (or no SDK usage at all) with no verifiable client options. |
 | [ED106](docs/rules.md#ed106) | info | Dynamic name cannot be verified | A flag/event name is not a string literal or same-file top-level `const`. |
@@ -230,7 +234,7 @@ Every rule has a full page in [`docs/rules.md`](docs/rules.md) with its trigger,
 | [ED212](docs/rules.md#ed212) | info | Results not computed yet | A running experiment has no computed results. |
 | [ED213](docs/rules.md#ed213) | info | Collecting data | A variant has fewer than 50 identities. |
 | [ED214](docs/rules.md#ed214) | error | Sample ratio mismatch | `srm_p_value < 0.001`. |
-| [ED215](docs/rules.md#ed215) | info | Winner ready to ship | A variant has ≥ 95% chance to beat control. |
+| [ED215](docs/rules.md#ed215) | info | Winner ready to ship | A variant has ≥ 95% chance to beat control on the primary metric. A sample-ratio mismatch suppresses the finding for that experiment. Results older than 24 hours on a running experiment also suppress it. |
 | [ED216](docs/rules.md#ed216) | info | Results are stale | Running-experiment results are older than 24 hours. |
 
 ## How we use Flagsmith
@@ -242,9 +246,9 @@ Flagsmith is not a peripheral dependency here — it is the system under test, a
 - **Multivariate flags and variation keys** — the demo flag `pricing_cta` is a real multivariate flag; ED205 flags keyless variations and the seed script repairs them.
 - **The "Flagsmith database" warehouse** — the self-hosted ingestion target that makes experiments work with zero external infrastructure; `check` reads its connection status and event listing.
 - **Experiment metrics** — the seed creates the "Signup completed" metric (`occurrence`, direction `up`) on the `signup_completed` event; ED206/ED207 reconcile code events against it.
-- **The Admin API** — `check` issues read-only `GET` requests against `environments/{envKey}/`, `warehouse-connections/`, warehouse `events/`, `experiments/` (list, detail and results) and `experiment-metrics/`, authenticated with an **Organisation API key** sent as `Authorization: Api-Key <key>`. Writes happen only in the seed script (`POST`/`PUT`).
+- **The Admin API** — `check` issues read-only `GET` requests against `environments/{envKey}/`, `warehouse-connections/`, warehouse `events/`, `experiments/` (list, detail and results) and `experiment-metrics/`, authenticated with an **Organisation API key** sent as `Authorization: Api-Key <key>`. The seed script makes the project's Admin API writes (`POST`/`PUT`). The example shops and `simulate --yes` use the SDK event API.
 - **The official `@flagsmith/nodejs` SDK** — the demo shop uses `getExperimentFlag()` for exposures, `trackEvent()` for conversions and `close()` to flush buffered events; `simulate` drives the same SDK to generate synthetic traffic.
-- **The results dashboard** — after "Refresh results", Flagsmith computes the per-variant `n`, conversion rate, lift, credible interval and chance to win that ED213–ED216 read back and report.
+- **The results dashboard** — after you click **Refresh** in the **Results** section, Flagsmith computes the per-variant `n`, conversion rate, lift, credible interval and chance to win that ED213–ED216 read back and report.
 
 ## GitHub Action
 
@@ -279,7 +283,7 @@ Unknown keys or unknown rule IDs exit with code 2. Flags override env vars, whic
 | `--ignore <glob>` | — | — | repeatable; merges with config-file `ignore` |
 | `--config <file>` | — | `.expdoctor.json` at scan root | config-file path |
 | `--api-url <url>` | `FLAGSMITH_API_URL` | — | required for `check` |
-| `--api-key <key>` | `FLAGSMITH_API_KEY` | — | Organisation API key; required for `check`, never printed |
+| `--api-key <key>` | `FLAGSMITH_API_KEY` | — | Organisation API key; required for `check`; literal occurrences of the supplied key are masked as `***` in check reports and CLI-generated check diagnostics when the key is at least four characters long |
 | `--environment-key <key>` | `FLAGSMITH_ENVIRONMENT_KEY` | — | client-side environment key; required for `check` |
 | `--no-scan` | — | — | `check` only: skip the static scan |
 
@@ -317,7 +321,7 @@ Be honest about what this is and is not:
 
 - **JS/TS only** — Node, browser JS and React SDKs. Python, Java, Go and Flutter SDKs are not analysed.
 - **Experimentation is a beta Flagsmith feature** and its API may change.
-- **Remote evaluation only** — Flagsmith Experimentation does not support local evaluation yet.
+- **Verified with remote evaluation** — the example shops and traffic simulator use remote evaluation. The Flagsmith Node SDK added exposure recording under local evaluation in 9.3.0. This demo exercised remote evaluation.
 - **Static analysis is heuristic** — a recognised Flagsmith dependency or SDK import anywhere under the scan root enables experiment-call detection across that root. Another library's `trackEvent('name')` can then count as a Flagsmith event, including in a sibling workspace. With neither form of evidence, a default static scan reports only "No Flagsmith SDK usage found". This can miss SDKs supplied as browser globals.
 - **Names must be statically resolvable** — a flag/event name is only verified when it is a string literal or a same-file top-level `const`. Imported constants count as dynamic and emit ED106.
 - **ED102 needs a statically resolvable API URL** — the scanner checks `api` for JS/React and `apiUrl` for Node. If the URL comes from an environment variable, the scanner cannot determine the host and skips ED102. For the Flagsmith-database warehouse, check that `eventProcessorConfig.eventsApiUrl` points to `<your-flagsmith-origin>/api/`.
@@ -331,7 +335,7 @@ Track 03 ("Build on Open Source Flagsmith") judges self-hosted Flagsmith, integr
 
 - **Self-hosted Flagsmith** — the starter stack is a one-command, pinned, Experimentation-enabled instance; every live check was built and verified against a real self-hosted deployment.
 - **Integrations/plugins** — the GitHub Action turns the CLI into a CI gate with inline annotations and a job summary.
-- **Developer tools** — a CLI whose findings are precise (`file:line:col`), explained and actionable.
+- **Developer tools** — a CLI that explains each finding, gives a fix, and includes `file:line:col` when a source location is available.
 - **Easy to reuse** — one-command stack, idempotent seed script, two example apps, MIT license, CI-ready, and a zero-config `scan` that needs no Flagsmith credentials.
 
 Against the scorecard: **Flagsmith is core** (it is the system under test and every live rule reads real Flagsmith state); **it solves a real problem** (silent experiment failures are documented by Flagsmith itself); **the creative angle** is treating experiment setup like lint — finding the misconfiguration the dashboard cannot show you; and the **demo video** walks the problem → findings → fix → clean report → winner story end to end.
@@ -368,8 +372,8 @@ export FLAGSMITH_API_KEY=paste-your-organisation-api-key
 npm run seed                                        # clean experiment, 2 arms
 export FLAGSMITH_ENVIRONMENT_KEY=paste-your-environment-key
 node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates control=0.08,annual_first=0.20 --yes
-# in the dashboard: open "Pricing CTA test" → Refresh results
-node dist/cli.js check examples/demo-shop           # reports ED215 "Winner ready to ship"
+# in the dashboard: open "Pricing CTA test" → Results → Refresh
+node dist/cli.js check examples/demo-shop           # reports ED215 "Winner ready to ship" when the new run qualifies
 ```
 
 Variant assignment hashes per-instance IDs, so your split and numbers will differ slightly. A reproduction run on a fresh stack (316 / 284 identities) gave `annual_first` +134.9% with a 99.6% chance to beat control, and `check` reported ED215.

@@ -1,6 +1,6 @@
 # Experiment Doctor GitHub Action
 
-`action.yml` is a composite GitHub Action that runs **Experiment Doctor** in CI. In `scan` mode it statically analyses your JS/TS files and every `package.json`; in `check` mode it adds live checks against a (self-hosted) Flagsmith instance. Findings are emitted as workflow-command annotations and, when a step summary is available, as a Markdown report.
+`action.yml` is a composite GitHub Action that runs **Experiment Doctor** in CI. In `scan` mode it analyses supported JS/TS source and `package.json` files under the selected path, subject to the scanner's ignore and size filters. It skips `.d.ts` files and does not follow symlinks during discovery. In `check` mode it adds live checks against a (self-hosted) Flagsmith instance. Findings are emitted as workflow-command annotations and, when a step summary is available, as a Markdown report.
 
 ## Quick start (scan mode)
 
@@ -28,13 +28,13 @@ jobs:
 | `fail-on` | `error` | Minimum severity that fails the run: `error`, `warning` or `never`. |
 | `mode` | `scan` | `scan` (static only) or `check` (static plus live Flagsmith API checks). |
 | `api-url` | `''` | Flagsmith API URL. Required for `check`. |
-| `api-key` | `''` | Flagsmith **Organisation** API key. Required for `check`; masked and never printed. |
+| `api-key` | `''` | Flagsmith **Organisation** API key. Required for `check`. The Action registers the key for GitHub log masking in validated check mode; see the masking note below for CLI redaction. |
 | `environment-key` | `''` | Flagsmith environment (client-side) key. Required for `check`. |
 
 ## Outputs
 
-- **Inline annotations** — one per finding: `::error`, `::warning` or `::notice` with `file`, `line`, `col` and `title`.
-- **Job summary** — the CLI runs with `--format github`, so when `GITHUB_STEP_SUMMARY` is set it appends a Markdown report to the step summary automatically.
+- **Inline annotations** — the CLI emits one `error`, `warning` or `notice` workflow command per finding. It includes a title and adds `file`, `line` and `col` when the finding has a location. GitHub limits displayed warning and error annotations per step.
+- **Job summary** — when the CLI produces a GitHub-format report and `GITHUB_STEP_SUMMARY` is set to a writable path, it appends a Markdown report listing all findings.
 
 ## Exit / fail behaviour
 
@@ -64,7 +64,7 @@ With `fail-on: never`, findings never fail the job, which is useful for surfacin
 Notes:
 
 - `api-url` may be a repo **variable** if it is not sensitive; `api-key` and `environment-key` should be secrets. The action passes all three only through the environment, never on the command line.
-- The **API key is masked** (`::add-mask::`) and never printed, logged or written to reports.
+- In check mode the Action registers the organisation key with GitHub using `::add-mask::`. In check reports and CLI-generated check diagnostics, the CLI replaces literal occurrences of supplied organisation keys at least four characters long with `***`.
 - The runner must be able to reach the Flagsmith instance: use a public URL, a self-hosted runner on the same network, or a tunnel.
 - `check` is **read-only**: it only performs `GET` requests. It never mutates Flagsmith and never refreshes or starts experiments.
 

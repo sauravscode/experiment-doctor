@@ -30,35 +30,33 @@ yet the customer still sees the thank-you page.
 
 ## Run the broken demo
 
-Seed the broken project first (it adds a keyless `monthly_first` variation):
+1. Start from a root checkout built with `npm ci` and a ready local Flagsmith stack. See the [main README Quickstart](../../README.md#quickstart) for account, organisation and admin-key creation. Use a fresh disposable project for the documented before-state; a previously repaired `monthly_first` keeps its key.
+2. In the **seed/check terminal**, replace `paste-your-organisation-api-key` with your admin key:
 
-```sh
-npm run seed -- --broken
-```
+   ```sh
+   export FLAGSMITH_API_URL=http://localhost:8000
+   export FLAGSMITH_API_KEY=paste-your-organisation-api-key
+   npm run seed -- --broken
+   ```
 
-Then run the shop:
-
-```sh
-FLAGSMITH_ENVIRONMENT_KEY=<printed-environment-key> node examples/broken-shop/server.js
-```
-
-Open http://localhost:3000.
+   Then execute the actual environment-key export printed by the seed in this terminal.
+3. In a **second terminal at the repository root**, execute the same printed environment-key export, then run `node examples/broken-shop/server.js`. Open http://localhost:3000.
 
 ## See all the findings (static + live)
 
+Return to the seed/check terminal:
+
 ```sh
 node dist/cli.js scan examples/broken-shop
-FLAGSMITH_API_URL=http://localhost:8000 \
-FLAGSMITH_API_KEY=<your-organisation-api-key> \
-FLAGSMITH_ENVIRONMENT_KEY=<printed-environment-key> \
-  node dist/cli.js check examples/broken-shop
+node dist/cli.js check examples/broken-shop
 ```
 
-Against the broken seed, `check` additionally shows:
+`scan` works offline; `check` uses the three exports already set in this terminal. Exit 1 is expected for the broken example. Against the broken seed, `check` additionally shows:
 
 - **ED205** — the `monthly_first` variation has no key (variations created
   through the API without a key are not counted), and
 - **ED206** — "Did you mean `signupCompleted`?" because the code tracks
   `signupCompleted` while the metric event is `signup_completed`.
+- On the fresh before-state, **ED207** and **ED212** also describe the missing metric event and uncomputed results.
 
 The fixed version lives in [`../demo-shop`](../demo-shop).
