@@ -16,13 +16,15 @@ import { scan } from './scan/index.js';
 import type { CodeFacts } from './scan/types.js';
 import { render, renderMarkdown } from './report/index.js';
 import { shouldUseColor } from './report/text.js';
-
-const NOT_IMPLEMENTED = 'Not implemented yet\n';
-
-function notImplemented(): void {
-  process.stderr.write(NOT_IMPLEMENTED);
-  process.exitCode = 2;
-}
+import {
+  createSdkClient,
+  describePlan,
+  parseSimulateArgs,
+  renderSimulation,
+  runSimulation,
+  SimulateError,
+} from './simulate/simulate.js';
+import type { ParsedSimulateArgs, RawSimulateArgs, SimClient } from './simulate/simulate.js';
 
 function collectGlob(value: string, previous: string[]): string[] {
   return previous.concat([value]);
@@ -175,6 +177,45 @@ export async function runCheck(
   return connectionFailed ? 2 : exitCodeFor(findings, cfg.failOn);
 }
 
+/** Run the `simulate` command. Returns 0 on success and 2 for usage, config or
+ * connection failures. A dry run (no --yes) also returns 2 after printing the plan. */
+export async function runSimulate(
+  raw: RawSimulateArgs,
+  io: CliIo & {
+    createClient?: (envKey: string, sdkUrl: string, eventsUrl: string) => SimClient;
+  },
+): Promise<0 | 2> {
+  let parsed: ParsedSimulateArgs;
+  try {
+    parsed = parseSimulateArgs(raw, io.env);
+  } catch (err) {
+    io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    return 2;
+  }
+
+  const { options, environmentKey, sdkApiUrl, eventsUrl, yes } = parsed;
+
+  if (!yes) {
+    io.stdout(describePlan(options, { environmentKey, sdkApiUrl, eventsUrl }));
+    io.stdout('\nRe-run with --yes to send this synthetic traffic.\n');
+    return 2;
+  }
+
+  try {
+    const client = (io.createClient ?? createSdkClient)(environmentKey, sdkApiUrl, eventsUrl);
+    const result = await runSimulation(client, options);
+    io.stdout(renderSimulation(result, options));
+    return 0;
+  } catch (err) {
+    if (err instanceof SimulateError) {
+      io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    } else {
+      io.stderr(`expdoctor: simulate failed: ${errorMessage(err)}\n`);
+    }
+    return 2;
+  }
+}
+
 export function createProgram(): Command {
   const program = new Command();
   // Throw CommanderError on help/version/usage errors instead of process.exit.
@@ -238,7 +279,9 @@ export function createProgram(): Command {
     .option('--sdk-api-url <url>', 'Flagsmith SDK API URL')
     .option('--events-url <url>', 'Flagsmith events URL')
     .option('--yes', 'Confirm that simulated traffic may be sent');
-  simulate.action(notImplemented);
+  simulate.action(async (options: RawSimulateArgs) => {
+    process.exitCode = await runSimulate(options, defaultIo());
+  });
 
   return program;
 }
