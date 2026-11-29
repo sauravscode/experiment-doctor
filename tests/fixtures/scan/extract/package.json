@@ -1,0 +1,7 @@
+{
+  "name": "extract-fixture",
+  "version": "1.0.0",
+  "dependencies": {
+    "@flagsmith/nodejs": "^9.0.0"
+  }
+}
