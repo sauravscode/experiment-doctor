@@ -1,11 +1,10 @@
 # Experiment Doctor: a pre-flight checker for self-hosted Flagsmith experiments
 
 Status: approved (owner, 2026-11-27)
-Workers: DeepSeek V4 Pro via Pi
+Built with AI coding agents (allowed by the hackathon rules); every milestone was checked with the verification commands below.
 Hackathon: "Toggle Wars: The Flagsmith Experimentation Hackathon" (WeMakeDevs). Track 03, "Build on Open Source Flagsmith".
-Build window: **no worker is dispatched before 2026-11-26 08:00 IST** (owner decision; hacking starts then). Submissions close 2026-11-29 20:00 IST.
 Checkpoint schedule: audit after M3, after M6, after M9, and a final audit after M10 (every 3 accepted top-level milestones, plus the end).
-Verification commands (the manager runs them all; workers cannot run commands):
+Verification commands:
 - `npm ci`
 - `npm run typecheck` (`tsc --noEmit`, strict)
 - `npm test` (`vitest run`; no network)
@@ -19,9 +18,9 @@ Verification commands (the manager runs them all; workers cannot run commands):
 ## 0. Hackathon facts this spec relies on (sourced; nothing invented)
 
 Sources: https://www.wemakedevs.org/hackathons/flagsmith, `/schedule` and `/resources` (fetched 2026-11-21).
-- Track 03, "Build on Open Source Flagsmith". Prize: PS5 + GTA 6 bundle. The brief: run Flagsmith yourself and build around it, such as an integration, dashboard, plugin or starter template. **Judges look for:** self-hosted Flagsmith; integrations and plugins; developer tools; easy for others to reuse.
+- Track 03, "Build on Open Source Flagsmith". The brief: run Flagsmith yourself and build around it, such as an integration, dashboard, plugin or starter template. **Judges look for:** self-hosted Flagsmith; integrations and plugins; developer tools; easy for others to reuse.
 - **Scorecard, all tracks (no weights given):** (1) Use of Flagsmith: is it core, do the flags/experiments do real work; (2) Impact: does it solve a real problem, would a developer or team use it; (3) Creativity; (4) Demo video: does it clearly show the problem, what was built, and how Flagsmith fits in.
-- **Submission:** "repo, README and demo video" before 2026-11-29 20:00 IST. The page gives no submission form URL; check the hackathon page and Discord at submission time.
+- **Submission:** "repo, README and demo video" before 2026-11-29 20:00 IST.
 - **Submission form (seen by the owner on 2026-11-27; it can be edited until the deadline):**
   - Required fields: project title; tracks entered; demo video URL; public GitHub repo URL; "What did you build, and what problem does it solve? Who would use it, and how does it work?"; "Which parts of Flagsmith did you use?"; feedback ("What did you like about Flagsmith, and what would you improve?").
   - Demo video: **under 3 minutes**, on YouTube or Loom, public or unlisted. It must show the problem, what was built and how Flagsmith fits in.
@@ -29,8 +28,6 @@ Sources: https://www.wemakedevs.org/hackathons/flagsmith, `/schedule` and `/reso
   - Optional fields: a live demo URL; per-track answers. Track 3 asks: "How do you run Flagsmith (Docker, Kubernetes, something else)? What did you build around it? How would another developer reuse it?" Track 1 asks for the hypothesis, the variants and traffic split, the metric and its events, and the results ("Simulated traffic is fine"), plus **up to 3 screenshots of experiment results in Flagsmith** (JPG/PNG/WebP/GIF/AVIF, ≤5 MB each).
 - **Tracks entered: Track 03 (primary) and Track 01 (secondary).** Projects are judged in every track they enter. The starter kit, seed script, demo-shop and simulator already run a complete experiment with a hypothesis, a 50/50 multivariate split, a metric built from real SDK events and results in the Flagsmith dashboard, which is exactly what Track 01 asks for. Entering it costs only the Track 1 answer and the screenshots.
 - Flagsmith must be a core part of the project. AI coding tools are allowed, but the owner must be able to explain the build.
-- Bonus: star https://github.com/Flagsmith/flagsmith for the AirPods draw (owner action).
-- Help: Flagsmith Discord https://discord.gg/hFhxNtXzgm. **Owner action:** ask there whether preparation before Nov 26 is allowed.
 
 **Why Track 03:** Track 01 rewards real-traffic results, which are hard to get in 3.5 days. Track 02 overlaps with Flagsmith's own coding-agent prompt. Track 03 judges developer tooling and reuse on a self-hosted instance, and a focused, well-tested tool can score well on all four scorecard items.
 
@@ -48,7 +45,7 @@ Read-only by design: `scan` and `check` never mutate Flagsmith. `simulate` sends
 2. **Full check against Flagsmith.** They set `FLAGSMITH_API_URL`, `FLAGSMITH_API_KEY` (Organisation API key) and `FLAGSMITH_ENVIRONMENT_KEY`, then run `expdoctor check ./my-app`. The static findings are joined with live state: warehouse connection status, experiment status and rollout, variant keys, metric event names vs code event names, whether the warehouse has ever received the metric's event, sample-ratio mismatch, and whether a winner is ready.
 3. **CI.** A repo adds `uses: sauravscode/experiment-doctor@v1` (see M8). Pull requests get inline annotations and a job-summary report. The job fails on errors.
 4. **Starter kit / demo.** Someone clones the repo and runs `docker compose -f starter/docker-compose.yml up -d`. They create an account and an Organisation API key in the UI, then run `npm run seed`, which creates a demo project, a multivariate flag, a warehouse connection, a metric and an experiment. `expdoctor simulate --yes ...` generates synthetic traffic. After "Refresh results" in the dashboard and `expdoctor check examples/demo-shop`, they see a clean report and results in the Flagsmith UI.
-5. **Demo video.** The owner follows `docs/DEMO_SCRIPT.md`: show the broken shop, run doctor (it finds 6 bugs), fix them, run again (clean), simulate, show results and the "winner-ready" finding.
+5. **Demo video.** `docs/DEMO_SCRIPT.md` is an eight-shot script (target 2:40, under 3:00): the broken shop's silent failure, `check` finding the problems with file:line, the fix, the fixed shop passing the gate, the results of a separate clean 50/50 run with the "winner ready" finding, and the GitHub Action.
 
 ## Requirements
 
@@ -62,17 +59,17 @@ Read-only by design: `scan` and `check` never mutate Flagsmith. `simulate` sends
 - R8. GitHub Action at the repo root (`action.yml`), composite, Node 22. Inputs in M8.
 - R9. Starter kit: `starter/docker-compose.yml` (pinned Flagsmith image, `EXPERIMENTATION_ENABLED: 'true'`), `starter/.env.example`, `scripts/seed-demo.mjs`.
 - R10. Two example apps: `examples/demo-shop` (correct; scan reports zero errors and zero warnings) and `examples/broken-shop` (scan reports exactly the golden set).
-- R11. README with problem, 60-second quickstart, rule catalogue table, architecture diagram (Mermaid), CI usage, starter kit and limitations. `docs/DEMO_SCRIPT.md` with a shot list that runs **under 3 minutes** (the form's limit). MIT `LICENSE`. `docs/SUBMISSION.md` with draft answers for every field of the submission form.
+- R11. README with problem, quickstart (offline scan first), rule catalogue table, architecture diagram (Mermaid), CI usage, starter kit and limitations. `docs/DEMO_SCRIPT.md` with a shot list that runs **under 3 minutes** (the form's limit). MIT `LICENSE`. `docs/SUBMISSION.md` with draft answers for every field of the submission form.
 - R12. Secrets: the organisation API key is read only from `FLAGSMITH_API_KEY` or `--api-key`. The CLI does not intentionally emit it, and literal occurrences of supplied values of at least four characters in report data, simulation stdout, and command diagnostics are masked as `***`. Shorter values are outside the masking threshold.
 
 ## Out of scope
 
 - Languages other than JS/TS (Python, Java, Go, Flutter SDKs). The README says so in Limitations.
 - Mutating Flagsmith from `scan`/`check` (no auto-fix, no refresh, no start). The tool prints the exact command or dashboard step instead.
-- Publishing to npm or the GitHub Marketplace, and pushing to remotes (git stays local; the owner pushes).
+- Publishing to npm or the GitHub Marketplace.
 - A web dashboard UI.
 - Flagsmith Cloud-specific features (the managed warehouse). `check` still works against Cloud, since the API is the same, but it is tested only against self-hosted.
-- Local-evaluation mode (Flagsmith docs: Experimentation is remote-evaluation only; local evaluation is "in progress").
+- Local-evaluation mode: the demos and live verification use remote evaluation. (Node SDK 9.3.0+ also records exposures under local evaluation; that mode was not exercised.)
 
 ## Edge cases
 
@@ -387,11 +384,11 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 - Owned paths: `README.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION.md`, `docs/rules.md`, `LICENSE`, `CONTRIBUTING.md`
 - Depends on: M7, M8
 - Acceptance criteria:
-  1. README sections in order: one-line pitch; "The problem" (quoting the docs' silent-failure lines with links); 60-second quickstart (starter → seed → simulate → check); sample output (a real output block pasted by the manager from M10, placeholder marker `<!-- OUTPUT:check -->` until then); rule table (ID, severity, title, a link to `docs/rules.md#edxxx`); GitHub Action; architecture Mermaid diagram (CLI → scanner/API client → rules → reporters; starter stack: postgres, flagsmith, task-processor); Limitations (JS/TS only, beta API, remote evaluation only, heuristics); a **"How we use Flagsmith"** section (required by the form) listing every Flagsmith part used: self-hosted Docker stack, Experimentation (beta), multivariate flags and variation keys, the Flagsmith-database warehouse, metrics, the Admin API (Organisation API key), the `@flagsmith/nodejs` SDK (`getExperimentFlag`, `trackEvent`) and the results dashboard; a "How this maps to Track 03" section; a short "Track 01: the demo experiment" section (hypothesis, variants, 50/50 split, metric and its events, results); license.
+  1. README sections in order: one-line pitch; "The problem" (quoting the docs' silent-failure lines with links); "Who it's for"; "How it works"; "Proof: before and after"; quickstart (offline scan first, then starter → seed → simulate → check); sample output (a real output block pasted by the manager from M10, placeholder marker `<!-- OUTPUT:check -->` until then); rule table (ID, severity, title, a link to `docs/rules.md#edxxx`); GitHub Action; architecture Mermaid diagram (CLI → scanner/API client → rules → reporters; starter stack: postgres, flagsmith, task-processor); Limitations (JS/TS only, beta API, verified with remote evaluation, heuristics); a **"How we use Flagsmith"** section (required by the form) listing every Flagsmith part used: self-hosted Docker stack, Experimentation (beta), multivariate flags and variation keys, the Flagsmith-database warehouse, metrics, the Admin API (Organisation API key), the `@flagsmith/nodejs` SDK (`getExperimentFlag`, `trackEvent`) and the results dashboard; a "How this maps to Track 03" section; a short "Track 01: the demo experiment" section (hypothesis, variants, 50/50 split, metric and its events, results); license.
   2. `docs/rules.md`: one anchored section per rule, with why it matters, an example finding, the fix, and a docs link. The content matches the catalogue exactly.
-  3. `docs/DEMO_SCRIPT.md`: **under 3 minutes in total (hard limit from the form; target 2:45)**, timestamped shots: (0:00) problem statement with a docs quote; (0:20) self-hosted stack already running (`docker compose ps`) + seed `--broken`; (0:35) `check examples/broken-shop` showing the 6 static findings plus the live ED205 and ED206 ("Did you mean") findings (the exact count comes from the real M10 output, never hard-coded); (1:15) fix them by diffing to demo-shop; (1:35) `check examples/demo-shop` clean + run simulate; (1:55) Flagsmith dashboard results + ED215 winner-ready; (2:20) GitHub Action annotations on a PR; (2:35) close with a reuse/OSS pitch. Each shot lists exact commands and a one-line voice-over. Slow steps (image pulls, account creation) are done before recording, never on camera.
+  3. `docs/DEMO_SCRIPT.md`: **under 3 minutes in total (hard limit from the form; target 2:40)**, eight timestamped shots recorded in two sessions (B: a disposable broken stack; A: the Track 01 stack): (0:00) the silent failure — the broken shop shows "thanks" while the SDK throws; (0:15) what was built and for whom; (0:30) `check examples/broken-shop` showing the static findings plus the live ED205 and ED206 ("Did you mean") findings, with exit 1; (1:05) the fix — `npm run seed` repairs the variation key, plus the six-defect table; (1:25) `check examples/demo-shop` passes the gate with exit 0 (only the no-data-yet notes); (1:45) the Flagsmith results of a separate, clean 50/50 run and ED215 "Winner ready to ship"; (2:15) GitHub Action annotations and job summary; (2:30) close with the reuse/OSS pitch. Each shot lists exact commands and the voice-over; every voice-over line is true of the screen. Slow steps (image pulls, account creation) are done before recording.
   4. `docs/SUBMISSION.md`: draft answers for every form field. Project title; tracks (03 and 01); "What did you build / problem / who uses it / how it works" (≤150 words); "Which parts of Flagsmith did you use" (bullet list matching the README section); the Track 3 answer (Docker Compose self-hosted; a CLI, a GitHub Action and a starter template; how to reuse it); the Track 1 answer (hypothesis, variants, split, metric/events, results with real numbers from M10, synthetic traffic stated clearly); the names of the 3 screenshot files; and a feedback draft (honest likes and improvements based on the silent-failure pain points). Placeholders `<VIDEO_URL>` and `<REPO_URL>` for the owner to fill in.
-  5. MIT LICENSE with the owner's name placeholder `<YOUR NAME>` (the owner fills it in); no personal data is written by workers.
+  5. MIT LICENSE with the owner's name.
 - Verify: manager review; every command in README/DEMO_SCRIPT is executed in M10.
 - Status: **accepted 2026-11-27** (see progress log)
 - **Checkpoint audit after M9.**
@@ -408,16 +405,6 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 - Owned paths: `README.md` (output blocks and screenshot links only), `docs/SUBMISSION.md` (real numbers only), `docs/screenshots/`, this spec.
 - Acceptance: every flow in §User flows works; outputs are recorded in the progress log.
 - Status: **accepted 2026-11-27** (see progress log)
-
-## Owner checklist (not worker tasks)
-- [ ] Install Docker Desktop before Nov 26.
-- [ ] `export DEEPSEEK_API_KEY=...` and restart Claude Code before the build (currently **not set**).
-- [ ] Ask in the Flagsmith Discord about preparation before the start.
-- [ ] Star https://github.com/Flagsmith/flagsmith (AirPods draw).
-- [ ] Register on the hackathon page.
-- [ ] Create a public GitHub repo and push (the owner pushes; the build stays local).
-- [ ] Record the demo video from `docs/DEMO_SCRIPT.md` (**under 3 minutes**) and upload it to YouTube or Loom as public or unlisted.
-- [ ] Fill in the submission form from `docs/SUBMISSION.md`: tracks 03 and 01, video URL, public repo URL, upload the 3 screenshots from `docs/screenshots/` for Track 1, and edit the feedback in your own words. Submit before 2026-11-29 20:00 IST. You can edit it until the deadline, so submit an early version first.
 
 ## Progress log
 | Date | Milestone / audit | Files | Checks | Notes |
@@ -441,3 +428,6 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 | 2026-11-27 | M10 accepted (manager) | README.md (sample output), docs/DEMO_SCRIPT.md, scripts/seed-demo.mjs (rate hint) | Fresh `starter` stack → API sign-up/org/admin key (same as UI flow) → `seed --broken` → `check broken-shop` = ED102 ED104 ED106 ED108 ED109 ED110 + ED205 + ED206 ("Did you mean signupCompleted") + ED207 + ED212, exit 1 (live golden ✓) → `seed` repaired key → demo-shop served variants + 3 signups (curl, cookie flow) → simulate 400 users (spec rates) → refresh → `check demo-shop` "No problems found." exit 0 (85% chance-to-win, no winner) → second batch 600 users `--prefix sim2-` control=0.08/annual_first=0.20/monthly_first=0.10 → refresh → ED215 annual_first 99.7%, exit 0. Action run step executed locally with GitHub env (scan pass/fail, check with secrets, missing-input error, step summary, repo-relative annotations) | Demo rates in README/DEMO_SCRIPT/seed hint changed to the clearer effect so the video reliably reaches ED215. Not exercised: the Action on real GitHub runners (needs the owner's push) |
 | 2026-11-27 | Final audit | all | full suite green (see M10) | Handoff |
 | 2026-11-27 | M9.c1 accepted (corrective) | README.md, docs/DEMO_SCRIPT.md, docs/SUBMISSION.md, docs/screenshots/{01-experiment-results,02-experiment-setup,03-warehouse-connection}.png | answer 146/150 words; demo script 8 shots ending 2:35 (<3:00); Track 01 numbers from a fresh clean 50/50 run (control 302/25, annual_first 298/63, lift +155.4%, CI +44.2–266.6%, 99.7%); screenshots captured by the manager with headless Brave (puppeteer-core, scratchpad only), each <0.5 MB | Cause: manager built M9 from a stale read of the spec (submission-form requirements were already on disk). Manager glue: screenshot #3 = warehouse connection per M10; PR optional in checklist |
+| 2026-11-27 | Review round 1 (independent multi-reviewer pass) | src/scan/*, src/rules/live.ts, src/api/client.ts, src/cli.ts, src/report/*, scripts/seed-demo.mjs, starter/*, README.md, docs/* | typecheck, 330 tests, build, golden ✓; fresh-stack live runs: broken check 5 error(s)/3 warning(s)/2 info exit 1, demo-shop pre-traffic ED207+ED212 exit 0, clean rerun ED215 99.6% | Commits aa6db01 (no false positives without Flagsmith; React identity option), 07a00df (no winner under SRM; malformed API data → ED201; redaction ≥4 chars), fab8edc (seed origin guard; ports on 127.0.0.1), e783ba2 (problem/audience/how/proof up front; honest Track 01), 6bd21c1 (true-to-screen demo script) |
+| 2026-11-27 | Review round 2 | src/rules/live.ts, src/api/client.ts, src/cli.ts, tests/*, README.md, docs/* | typecheck, 341 tests (also with the clock +5 days), build, golden ✓; fresh-stack live smoke: broken check 5/3/2 exit 1, ED215 98.6% exit 0, key never in output | Commits f975680 (ED215 suppressed on stale results; incomplete pagination → ED201; simulate stdout masked), 80411e4 (false local-evaluation claim removed; runnable demo runbook; precise wording) |
+| 2026-11-29 | Spec cleanup (M11) | docs/specs/experiment-doctor.md | docs only | Removed internal logistics; M9 criteria and user flow 5 match the shipped demo script |
