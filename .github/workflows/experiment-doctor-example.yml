@@ -1,0 +1,35 @@
+name: 'Experiment Doctor (example)'
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  doctor:
+    name: 'Experiment Doctor on demo-shop (clean)'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 'Run Experiment Doctor (scan)'
+        uses: ./
+        with:
+          path: 'examples/demo-shop'
+          mode: 'scan'
+          fail-on: 'error'
+
+  doctor-broken-shop:
+    name: 'Experiment Doctor on broken-shop (annotations demo)'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # This is intentionally broken. fail-on: never keeps the job green
+      # (exit 0) while every finding still appears as an inline annotation
+      # on the PR and in the job summary, so the example is safe to merge.
+      - name: 'Run Experiment Doctor (scan, never fail)'
+        uses: ./
+        with:
+          path: 'examples/broken-shop'
+          mode: 'scan'
+          fail-on: 'never'

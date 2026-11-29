@@ -1,0 +1,73 @@
+# Experiment Doctor GitHub Action
+
+`action.yml` is a composite GitHub Action that runs **Experiment Doctor** in CI. In `scan` mode it statically analyses your JS/TS files and every `package.json`; in `check` mode it adds live checks against a (self-hosted) Flagsmith instance. Findings are emitted as workflow-command annotations and, when a step summary is available, as a Markdown report.
+
+## Quick start (scan mode)
+
+```yaml
+name: CI
+on: [pull_request]
+
+jobs:
+  expdoctor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: <owner>/experiment-doctor@v1   # <owner> is your fork or org
+        with:
+          path: .
+```
+
+`scan` makes no network calls, so it needs no secrets.
+
+## Inputs
+
+| Input | Default | Description |
+|-------|---------|-------------|
+| `path` | `.` | Directory to scan/check, relative to the caller's workspace. |
+| `fail-on` | `error` | Minimum severity that fails the run: `error`, `warning` or `never`. |
+| `mode` | `scan` | `scan` (static only) or `check` (static plus live Flagsmith API checks). |
+| `api-url` | `''` | Flagsmith API URL. Required for `check`. |
+| `api-key` | `''` | Flagsmith **Organisation** API key. Required for `check`; masked and never printed. |
+| `environment-key` | `''` | Flagsmith environment (client-side) key. Required for `check`. |
+
+## Outputs
+
+- **Inline annotations** — one per finding: `::error`, `::warning` or `::notice` with `file`, `line`, `col` and `title`.
+- **Job summary** — the CLI runs with `--format github`, so when `GITHUB_STEP_SUMMARY` is set it appends a Markdown report to the step summary automatically.
+
+## Exit / fail behaviour
+
+The action propagates the CLI exit code:
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | No finding at or above `fail-on`. |
+| `1` | One or more findings at or above `fail-on`. |
+| `2` | Usage, config or connection error — also used for an invalid `mode`/`fail-on` or missing `check` inputs. |
+
+With `fail-on: never` the job always exits `0`, which is useful for surfacing annotations without blocking a PR.
+
+## Check mode against a self-hosted instance
+
+```yaml
+      - uses: <owner>/experiment-doctor@v1
+        with:
+          mode: check
+          path: .
+          fail-on: error
+          api-url: ${{ secrets.FLAGSMITH_API_URL }}       # e.g. https://flagsmith.example.com (or a repo variable)
+          api-key: ${{ secrets.FLAGSMITH_API_KEY }}       # Organisation API key
+          environment-key: ${{ secrets.FLAGSMITH_ENVIRONMENT_KEY }}
+```
+
+Notes:
+
+- `api-url` may be a repo **variable** if it is not sensitive; `api-key` and `environment-key` should be secrets. The action passes all three only through the environment, never on the command line.
+- The **API key is masked** (`::add-mask::`) and never printed, logged or written to reports.
+- The runner must be able to reach the Flagsmith instance: use a public URL, a self-hosted runner on the same network, or a tunnel.
+- `check` is **read-only**: it only performs `GET` requests. It never mutates Flagsmith and never refreshes or starts experiments.
+
+## Pinning
+
+Pin the action to a tag (e.g. `@v1`) or, for supply-chain safety, to a full commit SHA (e.g. `@a1b2c3d...`). Avoid floating refs such as `@main` in production workflows.

@@ -1,0 +1,82 @@
+name: 'Experiment Doctor'
+description: 'Pre-flight checks for Flagsmith experiments.'
+branding:
+  icon: 'activity'
+  color: 'purple'
+
+inputs:
+  path:
+    description: 'Directory to scan or check, relative to the calling repository workspace.'
+    default: '.'
+  fail-on:
+    description: 'Minimum severity that fails the run: error, warning or never.'
+    default: 'error'
+  mode:
+    description: 'Run mode: scan (static only) or check (static plus live Flagsmith API checks).'
+    default: 'scan'
+  api-url:
+    description: 'Flagsmith API URL (check mode only). Passed only via the environment, never on the command line.'
+    default: ''
+  api-key:
+    description: 'Flagsmith Organisation API key (check mode only). Masked and never printed.'
+    default: ''
+  environment-key:
+    description: 'Flagsmith environment (client-side) key (check mode only).'
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: 'Set up Node 22'
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: 'Install and build Experiment Doctor'
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --no-audit --no-fund
+        npm run build
+
+    - name: 'Run Experiment Doctor'
+      shell: bash
+      env:
+        EXPDOCTOR_MODE: ${{ inputs.mode }}
+        EXPDOCTOR_PATH: ${{ inputs.path }}
+        EXPDOCTOR_FAIL_ON: ${{ inputs.fail-on }}
+        FLAGSMITH_API_URL: ${{ inputs.api-url }}
+        FLAGSMITH_API_KEY: ${{ inputs.api-key }}
+        FLAGSMITH_ENVIRONMENT_KEY: ${{ inputs.environment-key }}
+      run: |
+        set -euo pipefail
+
+        case "$EXPDOCTOR_MODE" in
+          scan|check) ;;
+          *)
+            echo "::error title=Experiment Doctor::mode must be 'scan' or 'check', got '$EXPDOCTOR_MODE'"
+            exit 2
+            ;;
+        esac
+
+        case "$EXPDOCTOR_FAIL_ON" in
+          error|warning|never) ;;
+          *)
+            echo "::error title=Experiment Doctor::fail-on must be 'error', 'warning' or 'never', got '$EXPDOCTOR_FAIL_ON'"
+            exit 2
+            ;;
+        esac
+
+        if [ "$EXPDOCTOR_MODE" = "check" ]; then
+          missing=""
+          if [ -z "$FLAGSMITH_API_URL" ]; then missing="$missing api-url"; fi
+          if [ -z "$FLAGSMITH_API_KEY" ]; then missing="$missing api-key"; fi
+          if [ -z "$FLAGSMITH_ENVIRONMENT_KEY" ]; then missing="$missing environment-key"; fi
+          if [ -n "$missing" ]; then
+            echo "::error title=Experiment Doctor::check mode needs inputs api-url, api-key and environment-key (missing:$missing)"
+            exit 2
+          fi
+          echo "::add-mask::$FLAGSMITH_API_KEY"
+        fi
+
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "$EXPDOCTOR_MODE" "$EXPDOCTOR_PATH" --format github --fail-on "$EXPDOCTOR_FAIL_ON"
