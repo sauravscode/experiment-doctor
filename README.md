@@ -1,0 +1,254 @@
+# Experiment Doctor
+
+Pre-flight checks that catch the silent mistakes that make Flagsmith A/B tests collect no data.
+
+Flagsmith Experimentation fails *silently* in a handful of documented ways. A team can run an experiment for a week and end up with an empty results dashboard. **Experiment Doctor** (`expdoctor`) is a read-only TypeScript CLI and GitHub Action that checks a codebase against a (self-hosted) Flagsmith instance and reports every one of those failure modes *before* they cost you a week of traffic. Each finding points to a `file:line:col`, explains why it matters, and says how to fix it.
+
+**What you get**
+
+- `expdoctor scan` (offline static analysis) and `expdoctor check` (adds live Flagsmith Admin API checks) — 27 checks (ED101–ED111, ED201–ED216), each with a `file:line:col`, an explanation and a fix.
+- `expdoctor simulate` — deterministic synthetic traffic through the official `@flagsmith/nodejs` SDK (requires `--yes`).
+- A one-command **self-hosted starter stack**, an idempotent **seed script**, a clean and a broken **example shop**, and a composite **GitHub Action** for CI annotations.
+
+## The problem
+
+The Flagsmith documentation is explicit about the failure modes — they just never surface as errors in your app:
+
+> "Unmatched events are silently ignored" — https://docs.flagsmith.com/experimentation/create-metrics
+
+> "SDKs skip events silently" — https://docs.flagsmith.com/experimentation/run-an-experiment
+
+> "Variations created through the API without a `key` are not counted" — https://docs.flagsmith.com/experimentation/run-an-experiment
+
+And one more that bites self-hosters specifically: an SDK left on its default events URL sends events to Flagsmith Cloud (`https://events.api.flagsmith.com/`), not to your self-hosted instance — so your warehouse never sees them and there is no error anywhere.
+
+Each of these is individually easy to miss and collectively expensive: you ship the experiment, wait for statistical significance, and discover there is no data to analyse.
+
+## 60-second quickstart
+
+Prerequisites: Node.js ≥ 22.12 and Docker.
+
+1. Clone and build:
+
+```sh
+git clone <repo-url> experiment-doctor
+cd experiment-doctor
+npm ci
+npm run build
+```
+
+2. Start self-hosted Flagsmith with Experimentation enabled:
+
+```sh
+docker compose -f starter/docker-compose.yml up -d
+```
+
+3. Open http://localhost:8000, create an account, create an organisation, then create an admin API key at **Organisation Settings → API Keys**. Seed the demo experiment:
+
+```sh
+export FLAGSMITH_API_URL=http://localhost:8000
+export FLAGSMITH_API_KEY=<your-organisation-api-key>
+npm run seed
+```
+
+4. The seed prints your environment key. Export it and send synthetic traffic:
+
+```sh
+export FLAGSMITH_ENVIRONMENT_KEY=<printed-environment-key>
+node dist/cli.js simulate --flag pricing_cta --event signup_completed --rates control=0.10,annual_first=0.16 --yes
+```
+
+5. In the Flagsmith dashboard, click **Refresh results** on the experiment, then check everything:
+
+```sh
+node dist/cli.js check examples/demo-shop
+```
+
+### See it catch bugs
+
+`examples/broken-shop` is the demo shop with six silent failure modes injected. Seed the broken variation and scan it — the scan is entirely offline:
+
+```sh
+npm run seed -- --broken
+node dist/cli.js scan examples/broken-shop
+```
+
+This reports exactly `ED102, ED104, ED106, ED108, ED109, ED110`. The live check adds two more findings from real Flagsmith state:
+
+```sh
+node dist/cli.js check examples/broken-shop
+```
+
+`check` additionally reports **ED205** (the `monthly_first` variation has no key) and **ED206** with a "Did you mean `signupCompleted`?" suggestion, because the broken shop tracks `signupCompleted` while the seeded metric listens for `signup_completed`.
+
+To fix: run `npm run seed` again (it repairs the keyless variation — the ED205 fix) and compare `examples/broken-shop/server.js` with `examples/demo-shop/server.js` to see each of the six fixes.
+
+### Scan your own app
+
+```sh
+node dist/cli.js scan ./my-app
+```
+
+Run it straight from GitHub without cloning (the `prepare` script builds it on install):
+
+```sh
+npx github:<owner>/experiment-doctor scan ./my-app
+```
+
+Or, from a clone, link it for a global `expdoctor` command (the package is not published to npm):
+
+```sh
+npm link
+expdoctor scan .
+```
+
+## Sample output
+
+<!-- OUTPUT:check -->
+
+## Rules
+
+Every rule has a full page in [`docs/rules.md`](docs/rules.md) with its trigger, an example finding and the fix.
+
+| ID | Severity | Title | Catches |
+| --- | --- | --- | --- |
+| [ED101](docs/rules.md#ed101) | error | Events are not enabled | A client init has `enableEvents: false` (or missing) while experiment API calls exist. |
+| [ED102](docs/rules.md#ed102) | error | Events will be sent to Flagsmith Cloud | A literal self-hosted API URL with no `eventsApiUrl`, so events go to `https://events.api.flagsmith.com/`. |
+| [ED103](docs/rules.md#ed103) | warning | Events URL has an extra path | `eventsApiUrl` ends in `/v1/events` or `/api/v1`, which the SDK appends itself. |
+| [ED104](docs/rules.md#ed104) | error | Reserved event name | A `trackEvent` name starts with `$`. |
+| [ED105](docs/rules.md#ed105) | info | No Flagsmith client initialisation found | Experiment API calls (or no SDK usage at all) with no verifiable client options. |
+| [ED106](docs/rules.md#ed106) | info | Dynamic name cannot be verified | A flag/event name is not a string literal or same-file top-level `const`. |
+| [ED107](docs/rules.md#ed107) | warning | Experiment flags read without identify() | JS/React experiment flag reads with no `identify()` call. |
+| [ED108](docs/rules.md#ed108) | error | getExperimentFlag missing identifier (Node) | Node `getExperimentFlag` has fewer than two arguments. |
+| [ED109](docs/rules.md#ed109) | warning | Events may be lost on exit (Node) | A Node client has events enabled but no `close()` / `flushEvents()`. |
+| [ED110](docs/rules.md#ed110) | error | Flagsmith SDK too old for Experimentation | A Flagsmith dependency is below the Experimentation minimum. |
+| [ED111](docs/rules.md#ed111) | warning | Experiment flag read without recording exposure | A flag that belongs to a live experiment is read via a normal flag read, so no exposure is recorded. |
+| [ED201](docs/rules.md#ed201) | error | Cannot reach Flagsmith | Network error/timeout or HTTP 401 on the first request. |
+| [ED202](docs/rules.md#ed202) | error | Experimentation API unavailable | HTTP 404 on the environment probe, or HTTP 403 on the warehouse endpoint. |
+| [ED203](docs/rules.md#ed203) | error | No warehouse connected | The environment has no warehouse connection. |
+| [ED204](docs/rules.md#ed204) | error / warning | Warehouse not connected | A connection is `errored` (error) or `created` / `pending_connection` (warning). |
+| [ED205](docs/rules.md#ed205) | error | Variation has no key | A variation on a non-completed experiment has a null/empty key. |
+| [ED206](docs/rules.md#ed206) | error / warning | Metric event never tracked in code | No code `trackEvent` matches the metric's event (warning when a dynamic event name exists; adds "Did you mean" for near matches). |
+| [ED207](docs/rules.md#ed207) | warning / info | Metric event never received | The warehouse has never received the running experiment's metric event (info when event listing is unsupported). |
+| [ED208](docs/rules.md#ed208) | warning | Code reads an experiment flag that has no active experiment | An experiment flag read has no non-completed experiment. |
+| [ED209](docs/rules.md#ed209) | info / warning | Experiment not running | Experiment is `created` (info) or `paused` (warning). |
+| [ED210](docs/rules.md#ed210) | error | Experiment enrols nobody | A running experiment has a null, disabled or 0% rollout. |
+| [ED211](docs/rules.md#ed211) | error | Experiment has no metric | A non-completed experiment has no metrics. |
+| [ED212](docs/rules.md#ed212) | info | Results not computed yet | A running experiment has no computed results. |
+| [ED213](docs/rules.md#ed213) | info | Collecting data | A variant has fewer than 50 identities. |
+| [ED214](docs/rules.md#ed214) | error | Sample ratio mismatch | `srm_p_value < 0.001`. |
+| [ED215](docs/rules.md#ed215) | info | Winner ready to ship | A variant has ≥ 95% chance to beat control. |
+| [ED216](docs/rules.md#ed216) | info | Results are stale | Running-experiment results are older than 24 hours. |
+
+## How Flagsmith is used
+
+Flagsmith is not a peripheral dependency here — it is the system under test, and every live rule reads real Flagsmith state.
+
+- **Self-hosted Flagsmith** via `starter/docker-compose.yml`: API + UI on http://localhost:8000, Postgres, and the task processor that computes experiment results, with `EXPERIMENTATION_ENABLED: 'true'`.
+- **Admin API** — `check` issues read-only `GET` requests against `environments/{envKey}/`, `warehouse-connections/`, warehouse `events/`, `experiments/` (list, detail and results) and `experiment-metrics/`, authenticated with an **Organisation API key** sent as `Authorization: Api-Key <key>`.
+- **The official `@flagsmith/nodejs` SDK** — the demo shop uses `getExperimentFlag()` for exposures, `trackEvent()` for conversions and `close()` to flush buffered events; `simulate` drives the same SDK to generate synthetic traffic.
+- **The seed script** creates a real multivariate flag (`pricing_cta`), a real "Flagsmith database" warehouse, a real metric (`signup_completed`) and a real, started experiment (`Pricing CTA test`) — so the doctor is checking a genuine Flagsmith setup, not mocks.
+
+## GitHub Action
+
+Run it in CI to get inline annotations and a job summary on every PR:
+
+```yaml
+- uses: <owner>/experiment-doctor@v1
+  with:
+    path: .
+    fail-on: error   # error | warning | never
+```
+
+The default mode is `scan` (no network). For live checks add `mode: check` plus `api-url`, `api-key` and `environment-key` (passed as secrets, never on the command line). Full usage, pinning advice and a self-hosted example: [`docs/github-action.md`](docs/github-action.md).
+
+## Configuration
+
+A `.expdoctor.json` at the scan root (or passed with `--config <file>`) can ignore globs and override rule severities:
+
+```json
+{
+  "ignore": ["**/*.test.ts", "**/vendor/**"],
+  "rules": { "ED107": "off" }
+}
+```
+
+Unknown keys or unknown rule IDs exit with code 2. Flags override env vars, which override defaults.
+
+| Option | Env var | Default | Notes |
+| --- | --- | --- | --- |
+| `--format <f>` | — | `text` | `text`, `json`, `markdown` or `github` |
+| `--fail-on <level>` | — | `error` | `error`, `warning` or `never` |
+| `--ignore <glob>` | — | — | repeatable; merges with config-file `ignore` |
+| `--config <file>` | — | `.expdoctor.json` at scan root | config-file path |
+| `--api-url <url>` | `FLAGSMITH_API_URL` | — | required for `check` |
+| `--api-key <key>` | `FLAGSMITH_API_KEY` | — | Organisation API key; required for `check`, never printed |
+| `--environment-key <key>` | `FLAGSMITH_ENVIRONMENT_KEY` | — | client-side environment key; required for `check` |
+| `--no-scan` | — | — | `check` only: skip the static scan |
+
+Exit codes: `0` = no finding at or above `--fail-on`; `1` = such findings exist; `2` = usage, config or connection failure.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  CLI["expdoctor CLI"] --> CFG[".expdoctor.json + flags/env"]
+  CLI --> SCAN["scanner: files → TypeScript parser → CodeFacts"]
+  CLI --> API["Admin API client → LiveSnapshot"]
+  SCAN --> RULES["rule engine (static ED1xx + live ED2xx)"]
+  API --> RULES
+  RULES --> REP["reporters: text / json / markdown / github"]
+  REP --> EXIT["exit code 0 / 1 / 2"]
+```
+
+```mermaid
+flowchart LR
+  subgraph STACK["starter stack (Docker Compose)"]
+    PG[(Postgres)]
+    FS["flagsmith (API + UI) :8000"]
+    TP["task processor"]
+  end
+  SHOP["demo-shop / simulate (SDK events)"] -->|"getExperimentFlag / trackEvent"| FS
+  CHECK["expdoctor check (GET only)"] --> FS
+  FS --> PG
+  TP --> PG
+```
+
+## Limitations
+
+Be honest about what this is and is not:
+
+- **JS/TS only** — Node, browser JS and React SDKs. Python, Java, Go and Flutter SDKs are not analysed.
+- **Experimentation is a beta Flagsmith feature** and its API may change.
+- **Remote evaluation only** — Flagsmith Experimentation does not support local evaluation yet.
+- **Static analysis is heuristic** — method calls are matched by property name on any receiver, so a `foo.getExperimentFlag(...)` counts as a Flagsmith call.
+- **Names must be statically resolvable** — a flag/event name is only verified when it is a string literal or a same-file top-level `const`. Imported constants count as dynamic and emit ED106.
+- **`.close()` is ambiguous** — in a file that imports the Node SDK, any `.close()` call (such as `server.close()`) counts as flushing the client, which can hide ED109.
+- **ED207 depends on the warehouse event listing** and is skipped when the warehouse does not support it.
+- **Tested against self-hosted Flagsmith `2.295.2`** only.
+
+## How this maps to Track 03
+
+Track 03 ("Build on Open Source Flagsmith") judges self-hosted Flagsmith, integrations and plugins, developer tools, and reuse.
+
+- **Self-hosted Flagsmith** — the starter stack is a one-command, pinned, Experimentation-enabled instance; every live check was built and verified against a real self-hosted deployment.
+- **Integrations/plugins** — the GitHub Action turns the CLI into a CI gate with inline annotations and a job summary.
+- **Developer tools** — a CLI whose findings are precise (`file:line:col`), explained and actionable.
+- **Easy to reuse** — one-command stack, idempotent seed script, two example apps, MIT license, CI-ready, and a zero-config `scan` that needs no Flagsmith credentials.
+
+Against the scorecard: **Flagsmith is core** (it is the system under test and every live rule reads real Flagsmith state); **it solves a real problem** (silent experiment failures are documented by Flagsmith itself); **the creative angle** is treating experiment setup like lint — finding the misconfiguration the dashboard cannot show you; and the **demo video** walks the problem → findings → fix → clean report → winner story end to end.
+
+## Development
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the layout, how to add a rule, and testing conventions.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
