@@ -119,7 +119,7 @@ node dist/cli.js check examples/demo-shop
 **Commands (shown, not typed):**
 
 ```sh
-git clone <REPO_URL>
+git clone https://github.com/sauravscode/experiment-doctor.git
 ```
 
 **Say:** "Experiment Doctor is open source, MIT-licensed, and one command to run. Clone it, start the stack, and ship experiments that actually collect data."

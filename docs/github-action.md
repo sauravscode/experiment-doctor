@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: <owner>/experiment-doctor@v1   # <owner> is your fork or org
+      - uses: sauravscode/experiment-doctor@v1
         with:
           path: .
 ```
@@ -51,7 +51,7 @@ With `fail-on: never` the job always exits `0`, which is useful for surfacing an
 ## Check mode against a self-hosted instance
 
 ```yaml
-      - uses: <owner>/experiment-doctor@v1
+      - uses: sauravscode/experiment-doctor@v1
         with:
           mode: check
           path: .

@@ -31,7 +31,7 @@ Prerequisites: Node.js ≥ 22.12 and Docker.
 1. Clone and build:
 
 ```sh
-git clone <repo-url> experiment-doctor
+git clone https://github.com/sauravscode/experiment-doctor.git
 cd experiment-doctor
 npm ci
 npm run build
@@ -92,7 +92,7 @@ node dist/cli.js scan ./my-app
 Run it straight from GitHub without cloning (the `prepare` script builds it on install):
 
 ```sh
-npx github:<owner>/experiment-doctor scan ./my-app
+npx github:sauravscode/experiment-doctor scan ./my-app
 ```
 
 Or, from a clone, link it for a global `expdoctor` command (the package is not published to npm):
@@ -216,7 +216,7 @@ Flagsmith is not a peripheral dependency here — it is the system under test, a
 Run it in CI to get inline annotations and a job summary on every PR:
 
 ```yaml
-- uses: <owner>/experiment-doctor@v1
+- uses: sauravscode/experiment-doctor@v1
   with:
     path: .
     fail-on: error   # error | warning | never
