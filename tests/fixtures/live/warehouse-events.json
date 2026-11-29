@@ -1,0 +1,7 @@
+{
+    "events": [
+        "$flag_exposure",
+        "signup_completed"
+    ],
+    "is_truncated": false
+}

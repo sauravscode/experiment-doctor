@@ -1,0 +1,35 @@
+{
+  "name": "experiment-doctor",
+  "version": "0.1.0",
+  "description": "A pre-flight checker for self-hosted Flagsmith experiments.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "expdoctor": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "seed": "node scripts/seed-demo.mjs"
+  },
+  "dependencies": {
+    "@flagsmith/nodejs": "^9.4.0",
+    "commander": "^15.1.0",
+    "fast-glob": "^3.3.3",
+    "picocolors": "^1.1.1",
+    "semver": "^7.7.0",
+    "typescript": "^5.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/semver": "^7.7.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,60 @@
+{
+    "results": {
+        "as_of": "2026-11-27T12:16:40.766050Z",
+        "last_error_at": null,
+        "refresh_requested_at": "2026-11-27T12:16:40.592870Z",
+        "payload": {
+            "metrics": [
+                {
+                    "variants": {
+                        "control": {
+                            "n": 136,
+                            "sum": 10.0,
+                            "sum_squares": 10.0
+                        },
+                        "annual_first": {
+                            "n": 164,
+                            "sum": 54.0,
+                            "sum_squares": 54.0
+                        }
+                    },
+                    "inference": {
+                        "annual_first": {
+                            "lift": 3.478048780487805,
+                            "ci_low": 0.6228107412033754,
+                            "ci_high": 6.333286819772234,
+                            "chance_to_win": 0.991518052352838
+                        }
+                    },
+                    "metric_id": 1,
+                    "conversions_timeseries": {
+                        "points": [
+                            {
+                                "bucket": "2026-11-27T12:00:00+00:00",
+                                "converted_identities": {
+                                    "control": 10,
+                                    "annual_first": 54
+                                }
+                            }
+                        ],
+                        "granularity": "hour"
+                    }
+                }
+            ],
+            "srm_p_value": null,
+            "exposures_timeseries": {
+                "points": [
+                    {
+                        "bucket": "2026-11-27T12:00:00+00:00",
+                        "new_identities": {
+                            "control": 136,
+                            "annual_first": 164
+                        }
+                    }
+                ],
+                "granularity": "hour"
+            }
+        },
+        "is_final": false
+    }
+}
