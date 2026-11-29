@@ -2,6 +2,7 @@ import type { CodeFacts } from '../scan/types.js';
 import type { LiveSnapshot } from '../api/types.js';
 import type { Finding, Rule, RuleContext, Severity } from './types.js';
 import { staticRules } from './static.js';
+import { createLiveRules } from './live.js';
 
 export const STATIC_RULE_IDS: readonly string[] = [
   'ED101',
@@ -131,3 +132,6 @@ export function runRules(
 
   return sortFindings(filtered);
 }
+
+// Register the live rules (ED111, ED203–ED216) alongside the static rules.
+registerRules(createLiveRules());

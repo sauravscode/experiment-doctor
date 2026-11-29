@@ -1,0 +1,253 @@
+import type {
+  ExperimentDetail,
+  ExperimentSummary,
+  LiveSnapshot,
+  Metric,
+  ResultsRecord,
+  WarehouseConnection,
+  WarehouseEvents,
+} from './types.js';
+
+/** Injectable fetch so tests can run without a network. */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Normalises a user-supplied Flagsmith API URL:
+ * strip trailing slashes, append `/api/v1` when missing, then ensure one
+ * trailing slash (the client concatenates relative paths directly onto it).
+ */
+export function normalizeApiUrl(raw: string): string {
+  const trimmed = raw.replace(/\/+$/, '');
+  const base = trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+  return `${base}/`;
+}
+
+export type ApiErrorKind =
+  | 'unreachable'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'environment-not-found'
+  | 'http';
+
+export interface ApiErrorInit {
+  kind: ApiErrorKind;
+  method: string;
+  host: string;
+  path: string;
+  status?: number;
+  reason?: string;
+}
+
+/** An API failure. The message never contains the API key or any header. */
+export class ApiError extends Error {
+  readonly kind: ApiErrorKind;
+  readonly status?: number;
+  readonly host: string;
+  readonly path: string;
+  readonly method: string;
+
+  constructor(init: ApiErrorInit) {
+    const detail = init.status !== undefined ? String(init.status) : (init.reason ?? 'network error');
+    super(`${init.method} ${init.host}${init.path} failed: ${detail}`);
+    this.name = 'ApiError';
+    this.kind = init.kind;
+    this.status = init.status;
+    this.host = init.host;
+    this.path = init.path;
+    this.method = init.method;
+  }
+}
+
+export interface AdminClient {
+  readonly baseUrl: string;
+  fetchSnapshot(environmentKey: string): Promise<LiveSnapshot>;
+}
+
+interface GetResult {
+  status: number;
+  body: unknown;
+}
+
+/** Safety cap for paginated list endpoints. */
+const MAX_PAGES = 50;
+
+function parseBody(response: Response): Promise<unknown> {
+  return response.json().catch(() => null);
+}
+
+export function createClient(opts: {
+  apiUrl: string;
+  apiKey: string;
+  fetch?: FetchLike;
+  /** default 15000 */
+  timeoutMs?: number;
+}): AdminClient {
+  const fetchImpl: FetchLike = opts.fetch ?? ((input, init) => fetch(input, init));
+  const timeoutMs = opts.timeoutMs ?? 15000;
+  const baseUrl = normalizeApiUrl(opts.apiUrl);
+  const baseOrigin = new URL(baseUrl).origin;
+  const apiKey = opts.apiKey;
+
+  function errorFor(
+    kind: ApiErrorKind,
+    method: string,
+    url: URL,
+    status?: number,
+    reason?: string,
+  ): ApiError {
+    return new ApiError({
+      kind,
+      method,
+      host: url.host,
+      path: `${url.pathname}${url.search}`,
+      status,
+      reason,
+    });
+  }
+
+  async function get(url: URL): Promise<GetResult> {
+    let response: Response;
+    try {
+      response = await fetchImpl(url.toString(), {
+        method: 'GET',
+        headers: { Authorization: `Api-Key ${apiKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw errorFor('unreachable', 'GET', url, undefined, reason);
+    }
+
+    return { status: response.status, body: await parseBody(response) };
+  }
+
+  /**
+   * Fetches a paginated (or plain-array) list endpoint. `next` is only
+   * followed while it stays on the same origin as the configured API URL,
+   * so the API key is never sent to another host. Stops after MAX_PAGES.
+   */
+  async function getAll<T>(
+    path: string,
+    mapStatus: (status: number) => ApiErrorKind = () => 'http',
+  ): Promise<T[]> {
+    const out: T[] = [];
+    let url: URL | null = new URL(path, baseUrl);
+
+    for (let page = 0; page < MAX_PAGES && url !== null; page += 1) {
+      if (url.origin !== baseOrigin) break;
+
+      const { status, body } = await get(url);
+      if (status < 200 || status >= 300) {
+        throw errorFor(mapStatus(status), 'GET', url, status);
+      }
+
+      if (Array.isArray(body)) {
+        for (const item of body as unknown[]) {
+          out.push(item as T);
+        }
+        break;
+      }
+
+      const obj = body as { results?: unknown; next?: unknown } | null;
+      if (obj === null || typeof obj !== 'object') break;
+
+      if (Array.isArray(obj.results)) {
+        for (const item of obj.results as unknown[]) {
+          out.push(item as T);
+        }
+      }
+
+      const next = obj.next;
+      if (typeof next === 'string' && next.length > 0) {
+        try {
+          url = new URL(next);
+        } catch {
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+
+    return out;
+  }
+
+  async function fetchSnapshot(environmentKey: string): Promise<LiveSnapshot> {
+    const env = encodeURIComponent(environmentKey);
+
+    // 1. Probe: only this endpoint distinguishes an unknown environment key (404)
+    //    from experimentation-disabled / non-admin (403).
+    const probeUrl = new URL(`environments/${env}/`, baseUrl);
+    const probe = await get(probeUrl);
+    if (probe.status === 404) throw errorFor('environment-not-found', 'GET', probeUrl, probe.status);
+    if (probe.status === 403) throw errorFor('forbidden', 'GET', probeUrl, probe.status);
+    if (probe.status === 401) throw errorFor('unauthorized', 'GET', probeUrl, probe.status);
+    if (probe.status < 200 || probe.status >= 300) throw errorFor('http', 'GET', probeUrl, probe.status);
+
+    // 2. Warehouse connections (a plain JSON array on 2.295.2).
+    const warehouses = await getAll<WarehouseConnection>(
+      `environments/${env}/warehouse-connections/`,
+      (status) => (status === 403 ? 'forbidden' : 'http'),
+    );
+
+    // 3. Events for the first warehouse, only when one exists.
+    let warehouseEvents: LiveSnapshot['warehouseEvents'] = null;
+    if (warehouses.length > 0) {
+      const firstId = warehouses[0]!.id;
+      const eventsUrl = new URL(
+        `environments/${env}/warehouse-connections/${firstId}/events/`,
+        baseUrl,
+      );
+      const eventsRes = await get(eventsUrl);
+      if (eventsRes.status >= 200 && eventsRes.status < 300) {
+        warehouseEvents = eventsRes.body as WarehouseEvents;
+      } else if (eventsRes.status === 400 || eventsRes.status === 429 || eventsRes.status === 503) {
+        warehouseEvents = 'unsupported';
+      } else {
+        throw errorFor('http', 'GET', eventsUrl, eventsRes.status);
+      }
+    }
+
+    // 4. Experiments list (all pages); completed experiments are dropped here.
+    const summaries = await getAll<ExperimentSummary>(`environments/${env}/experiments/`);
+    const kept = summaries.filter((summary) => summary.status !== 'completed');
+
+    // 5. Detail + results for each kept experiment, in list order.
+    const experiments: ExperimentDetail[] = [];
+    const results: Record<number, ResultsRecord | null> = {};
+    for (const summary of kept) {
+      const detailUrl = new URL(`environments/${env}/experiments/${summary.id}/`, baseUrl);
+      const detailRes = await get(detailUrl);
+      if (detailRes.status < 200 || detailRes.status >= 300) {
+        throw errorFor('http', 'GET', detailUrl, detailRes.status);
+      }
+      experiments.push(detailRes.body as ExperimentDetail);
+
+      const resultsUrl = new URL(
+        `environments/${env}/experiments/${summary.id}/results/`,
+        baseUrl,
+      );
+      const resultsRes = await get(resultsUrl);
+      if (resultsRes.status < 200 || resultsRes.status >= 300) {
+        throw errorFor('http', 'GET', resultsUrl, resultsRes.status);
+      }
+      const resultsBody = resultsRes.body as { results?: ResultsRecord | null } | null;
+      results[summary.id] = resultsBody?.results ?? null;
+    }
+
+    // 6. All environment metrics (for definition.event resolution).
+    const metrics = await getAll<Metric>(`environments/${env}/experiment-metrics/`);
+
+    return {
+      apiUrl: baseUrl,
+      environmentKey,
+      warehouses,
+      warehouseEvents,
+      experiments,
+      metrics,
+      results,
+    };
+  }
+
+  return { baseUrl, fetchSnapshot };
+}

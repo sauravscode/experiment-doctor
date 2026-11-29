@@ -1,0 +1,95 @@
+{
+    "count": 2,
+    "next": null,
+    "previous": null,
+    "results": [
+        {
+            "id": 9,
+            "feature": {
+                "id": 3,
+                "name": "completed_flag",
+                "type": "MULTIVARIATE",
+                "initial_value": "control",
+                "multivariate_options": [
+                    {
+                        "id": 4,
+                        "uuid": "44444444-4444-4444-4444-444444444444",
+                        "type": "unicode",
+                        "integer_value": null,
+                        "string_value": "done",
+                        "boolean_value": null,
+                        "default_percentage_allocation": 0.0,
+                        "key": "done"
+                    }
+                ]
+            },
+            "name": "Completed experiment",
+            "hypothesis": "already finished",
+            "status": "completed",
+            "metrics": [
+                {
+                    "id": 9,
+                    "metric": 1,
+                    "metric_name": "Signup completed",
+                    "aggregation": "occurrence",
+                    "direction": "up",
+                    "expected_direction": "increase",
+                    "created_at": "2026-11-27T12:16:08.063618Z"
+                }
+            ],
+            "created_at": "2026-11-26T12:16:08.062891Z",
+            "updated_at": "2026-11-26T12:16:15.425872Z",
+            "started_at": "2026-11-26T12:16:15.424935Z",
+            "ended_at": "2026-11-27T12:16:15.424935Z",
+            "rollout_decision": null,
+            "rollout_variant": null
+        },
+        {
+            "id": 1,
+            "feature": {
+                "id": 1,
+                "name": "pricing_cta",
+                "type": "MULTIVARIATE",
+                "initial_value": "control",
+                "multivariate_options": [
+                    {
+                        "id": 1,
+                        "uuid": "c12792f4-475c-40c5-b241-cbf972fc2047",
+                        "type": "unicode",
+                        "integer_value": null,
+                        "string_value": "annual_first",
+                        "boolean_value": null,
+                        "default_percentage_allocation": 0.0,
+                        "key": "annual_first"
+                    }
+                ]
+            },
+            "name": "Pricing CTA test",
+            "hypothesis": "Showing the annual plan first increases signups",
+            "status": "running",
+            "metrics": [
+                {
+                    "id": 1,
+                    "metric": 1,
+                    "metric_name": "Signup completed",
+                    "aggregation": "occurrence",
+                    "direction": "up",
+                    "expected_direction": "increase",
+                    "created_at": "2026-11-27T12:16:08.063618Z"
+                }
+            ],
+            "created_at": "2026-11-27T12:16:08.062891Z",
+            "updated_at": "2026-11-27T12:16:15.425872Z",
+            "started_at": "2026-11-27T12:16:15.424935Z",
+            "ended_at": null,
+            "rollout_decision": null,
+            "rollout_variant": null
+        }
+    ],
+    "status_counts": {
+        "created": 0,
+        "running": 1,
+        "paused": 0,
+        "completed": 1
+    }
+}
