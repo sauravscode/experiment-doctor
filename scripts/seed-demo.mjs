@@ -388,13 +388,13 @@ async function main() {
   log('');
   const hasMonthlyFirst = allocationOptions.some((option) => option.string_value === 'monthly_first');
   const rates = hasMonthlyFirst
-    ? 'control=0.10,annual_first=0.16,monthly_first=0.12'
-    : 'control=0.10,annual_first=0.16';
+    ? 'control=0.08,annual_first=0.20,monthly_first=0.10'
+    : 'control=0.08,annual_first=0.20';
 
   log('Next steps:');
   log(`  1. Run the demo shop:  FLAGSMITH_ENVIRONMENT_KEY=${environmentKey} node ${shop}/server.js`);
   log('  2. Send synthetic traffic:');
-  log(`     node dist/cli.js simulate --flag pricing_cta --event signup_completed --rates ${rates} --yes`);
+  log(`     node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates ${rates} --yes`);
   log(`  3. Check the experiment:  FLAGSMITH_API_URL=${rawApiUrl} FLAGSMITH_API_KEY=<your-organisation-api-key> FLAGSMITH_ENVIRONMENT_KEY=${environmentKey} node dist/cli.js check ${shop}`);
   if (broken) {
     log('  4. Fix it: npm run seed   (sets the missing variation key — the ED205 fix), then check examples/demo-shop');

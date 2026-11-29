@@ -55,7 +55,7 @@ npm run seed
 
 ```sh
 export FLAGSMITH_ENVIRONMENT_KEY=<printed-environment-key>
-node dist/cli.js simulate --flag pricing_cta --event signup_completed --rates control=0.10,annual_first=0.16 --yes
+node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates control=0.08,annual_first=0.20 --yes
 ```
 
 5. In the Flagsmith dashboard, click **Refresh results** on the experiment, then check everything:
@@ -104,7 +104,69 @@ expdoctor scan .
 
 ## Sample output
 
-<!-- OUTPUT:check -->
+Real output of `node dist/cli.js check examples/broken-shop` against a freshly started starter stack seeded with `npm run seed -- --broken`, before any traffic (exit code 1). The six static bugs, the two live ones (ED205, ED206 with "Did you mean"), and two state notes (ED207, ED212) that clear once traffic arrives:
+
+```text
+Experiment Doctor — examples/broken-shop
+
+Errors (5)
+ED102  server.js:23:19  Events will be sent to Flagsmith Cloud
+    Client in server.js points at http://localhost:8000/api/v1/; with no events URL configured, events are sent to the default https://events.api.flagsmith.com/.
+    fix: Set `eventProcessorConfig: { eventsApiUrl: 'http://localhost:8000/api/' }` for the Flagsmith-database warehouse (or your ingestion service URL). The SDK default is https://events.api.flagsmith.com/.
+    docs: https://docs.flagsmith.com/experimentation/self-hosting
+
+ED104  server.js:181:13  Reserved event name
+    Event name `$signup` in server.js uses the reserved `$` prefix.
+    fix: Rename the event; `$` is reserved (`$flag_exposure`). The Node SDK throws and the server rejects it.
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+ED108  server.js:168:20  getExperimentFlag missing identifier (Node)
+    `getExperimentFlag('pricing_cta')` in server.js is missing the user identifier.
+    fix: Pass the user identifier: `getExperimentFlag('pricing_cta', userId)`.
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+ED110  package.json:9:1  Flagsmith SDK too old for Experimentation
+    Dependency @flagsmith/nodejs@^9.0.0 in package.json is too old for Experimentation.
+    fix: npm install @flagsmith/nodejs@^9.1.0.
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+ED205  -  Variation has no key
+    Variation "monthly_first" on experiment "Pricing CTA test" has no key.
+    fix: Set a key on the variation (variations created through the API without a key are not counted).
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+
+Warnings (3)
+ED109  server.js:23:19  Events may be lost on exit (Node)
+    Events are enabled in server.js but no `close()` or `flushEvents()` call was found before exit.
+    fix: Call `await flagsmith.close()` (or `flushEvents()`) before the process exits; buffered events are dropped.
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+ED206  server.js:184:13  Metric event never tracked in code
+    Metric event `signup_completed` (metric "Signup completed", experiment "Pricing CTA test") is never tracked in code; unmatched events are silently ignored. A dynamic event name may match. Did you mean "signupCompleted" at server.js:184?
+    fix: Rename the code event or metric event so they match exactly; unmatched events are silently ignored.
+    docs: https://docs.flagsmith.com/experimentation/create-metrics
+
+ED207  -  Metric event never received
+    Metric event `signup_completed` for experiment "Pricing CTA test" has not been received by the warehouse.
+    fix: Check that the app runs the code path, events are flushed, and the events URL points at this instance.
+    docs: https://docs.flagsmith.com/experimentation/run-an-experiment
+
+
+Info (2)
+ED106  server.js:198:9  Dynamic name cannot be verified
+    The name at server.js:198:9 is dynamic and cannot be verified.
+    fix: Use a string literal or a same-file top-level `const` so the name can be checked.
+
+ED212  -  Results not computed yet
+    Results for experiment "Pricing CTA test" have not been computed yet.
+    fix: Click "Refresh results" in the dashboard or POST http://localhost:8000/api/v1/environments/<environment-key>/experiments/1/results/refresh/ (max once per 5 min).
+    docs: https://docs.flagsmith.com/experimentation/analyse-an-experiment
+
+5 error(s), 3 warning(s), 2 info
+```
+
+After the fixes (`npm run seed` repairs the key; `examples/demo-shop` fixes the code), synthetic traffic and a results refresh, `node dist/cli.js check examples/demo-shop` prints `No problems found.` (exit 0), or `ED215 Winner ready to ship` once a variant reaches a 95% chance to beat control.
 
 ## Rules
 

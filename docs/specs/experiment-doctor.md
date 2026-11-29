@@ -301,7 +301,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   - Owned paths: `src/scan/packages.ts`, `tests/scan/packages.test.ts`
   - Acceptance: 1. Reads `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies` for the 4 Flagsmith package names only. 2. Invalid JSON → skipped with no crash. 3. Exposes the 1-based line of the dependency key.
 - Verify: `npm run typecheck && npm test`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ### M3: Rule engine, static rules, text and JSON reporters
 - Objective: ED101–ED110 plus the reporting pipeline for `scan`.
@@ -315,7 +315,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   5. Text reporter: groups by severity, prints `ruleId  file:line:col  title`, then indented message and `fix:` lines, then a summary line. No colour when `NO_COLOR` is set or stdout is not a TTY (tested).
   6. `redact(text, secrets)` replaces each secret (length ≥ 8) with `***`; every reporter applies it.
 - Verify: `npm run typecheck && npm test`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 - **Checkpoint audit after M3.**
 
 ### M4: Admin API client and live rules
@@ -330,7 +330,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   5. ED206 near-match logic tested: case-only difference, 1-edit, 3-edit (no suggestion), dynamic-event downgrade.
   6. No test touches the network (asserted with a fetch mock that throws on unexpected URLs).
 - Verify: `npm run typecheck && npm test`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ### M5: CLI wiring, markdown and GitHub reporters, exit codes
 - Objective: `scan` and `check` fully working end to end.
@@ -343,7 +343,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   4. Exit-code tests for all three `--fail-on` levels and for a connection failure (2).
   5. Golden tests: `scan examples/broken-shop` and `scan examples/demo-shop` per §Golden expectations (they depend on M7 fixtures; until M7 lands, these tests are written against `tests/fixtures/golden/` copies owned by M7 — see M7).
 - Verify: `npm run typecheck && npm test && npm run build && node dist/cli.js scan tests/fixtures/scan --format text; echo exit=$?`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ### M6: Traffic simulator
 - Objective: `expdoctor simulate`, a deterministic synthetic-traffic generator for demos.
@@ -355,7 +355,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   3. Prints a per-variant table: enrolled, converted, observed rate; plus the not-enrolled count. States clearly that the traffic is synthetic.
   4. Unit tests inject a fake SDK client (interface `{ getExperimentFlag, trackEvent, close }`) and assert determinism (same seed → same output), rate parsing errors and the `--yes` guard.
 - Verify: `npm run typecheck && npm test`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 - **Checkpoint audit after M6** (includes a live `simulate` run by the manager).
 
 ### M7: Starter kit, seed script, example apps
@@ -369,7 +369,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   4. `examples/broken-shop`: the same app with exactly the 6 golden defects (§Golden) and `trackEvent('signupCompleted', ...)` for the live ED206 demo. Each defect is marked with a comment `// BUG(EDxxx): ...`. Note: ED102 requires a literal `apiUrl`, so broken-shop hard-codes it.
   5. `tests/golden.test.ts` runs `scan()` + `runRules()` on both example folders and asserts §Golden.
 - Verify: `npm run typecheck && npm test && npm run build && node dist/cli.js scan examples/broken-shop --format json && node dist/cli.js scan examples/demo-shop; echo exit=$?`
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ### M8: GitHub Action
 - Objective: reusable CI integration.
@@ -380,7 +380,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   2. The example workflow runs the action from the local path (`uses: ./`) on `examples/demo-shop` (should pass) in scan mode.
   3. `docs/github-action.md` documents usage with secrets for check mode against a self-hosted instance.
 - Verify: manager runs `node dist/cli.js scan examples/broken-shop --format github` and inspects the annotation format; YAML is parsed with `node -e` + a YAML-free structural check (manager review).
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ### M9: Documentation and submission assets
 - Objective: README, demo script, submission answers, license, contributing.
@@ -393,7 +393,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   4. `docs/SUBMISSION.md`: draft answers for every form field. Project title; tracks (03 and 01); "What did you build / problem / who uses it / how it works" (≤150 words); "Which parts of Flagsmith did you use" (bullet list matching the README section); the Track 3 answer (Docker Compose self-hosted; a CLI, a GitHub Action and a starter template; how to reuse it); the Track 1 answer (hypothesis, variants, split, metric/events, results with real numbers from M10, synthetic traffic stated clearly); the names of the 3 screenshot files; and a feedback draft (honest likes and improvements based on the silent-failure pain points). Placeholders `<VIDEO_URL>` and `<REPO_URL>` for the owner to fill in.
   5. MIT LICENSE with the owner's name placeholder `<YOUR NAME>` (the owner fills it in); no personal data is written by workers.
 - Verify: manager review; every command in README/DEMO_SCRIPT is executed in M10.
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 - **Checkpoint audit after M9.**
 
 ### M10: End-to-end on a live instance (manager)
@@ -401,7 +401,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 - Steps: fresh `docker compose -f starter/docker-compose.yml up -d`; seed `--broken`; check broken-shop (live golden); fix: `npm run seed` (repairs the keyless variation; or set the key in the UI) and check demo-shop; run demo-shop and click through it in a browser (exposure + signup), then simulate 400 users with rates `control=0.10,annual_first=0.16`; refresh results (UI); `check` shows ED215 or ED213 as data allows; paste real outputs into the README; fill the real Track 1 numbers into `docs/SUBMISSION.md`; save 3 PNG screenshots of the Flagsmith UI (experiment setup with the 50/50 split, results/win probability, the warehouse connection) to `docs/screenshots/`, each ≤5 MB, for the Track 1 upload and the README; run the full verification suite.
 - Owned paths: `README.md` (output blocks and screenshot links only), `docs/SUBMISSION.md` (real numbers only), `docs/screenshots/`, this spec.
 - Acceptance: every flow in §User flows works; outputs are recorded in the progress log.
-- Status: pending
+- Status: **accepted 2026-11-27** (see progress log)
 
 ## Owner checklist (not worker tasks)
 - [ ] Install Docker Desktop before Nov 26.
@@ -430,3 +430,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 | 2026-11-27 | M5 accepted | src/cli.ts, src/report/{markdown,github,index}.ts, tests/report/{markdown,github}.test.ts, tests/cli.test.ts | typecheck ✓, 263 tests ✓, build ✓; CLI golden scan ✓; usage error → 2 ✓; live check vs starter: demo-shop exit 0 (ED207/ED212 only), broken-shop exit 1 with ED206 Did-you-mean; key never in output ✓ | Manager glue: annotation property order file,line,col,title (spec); repo-relative annotation paths via pathPrefix (M8 gap) + 2 tests; one test-data fix |
 | 2026-11-27 | M9 accepted (pending M10 output paste) | README.md, docs/DEMO_SCRIPT.md, docs/rules.md, LICENSE, CONTRIBUTING.md | manager review: sections in spec order, 27 rule anchors, Mermaid diagrams, honest limitations | Manager edits: removed an invented "Track 01" section that referenced non-existent files; removed an invented "3-minute video limit" claim; added `npx github:<owner>/experiment-doctor` usage (verified via git+file install with new `prepare` script) |
 | 2026-11-27 | M6 accepted | src/simulate/{simulate,prng}.ts, src/cli.ts (simulate), tests/simulate/* | typecheck ✓, 293 tests ✓; live: dry-run → plan + exit 2; --yes → 400 users in 2.3 s, exit 0; refresh → `check examples/demo-shop` = ED215 winner only, exit 0 | Manager glue: simulate table column width sized to longest variant key |
+| 2026-11-27 | Checkpoint audit after M3 | — | scan→rules→text pipeline on fixtures ✓; sort order ✓ | No drift |
+| 2026-11-27 | Checkpoint audit after M6 + M9 | all | clean npm ci, typecheck, 292 tests, build, golden, npm audit 0, no console.log/any/TODO | No corrective milestones |
+| 2026-11-27 | M10 accepted (manager) | README.md (sample output), docs/DEMO_SCRIPT.md, scripts/seed-demo.mjs (rate hint) | Fresh `starter` stack → API sign-up/org/admin key (same as UI flow) → `seed --broken` → `check broken-shop` = ED102 ED104 ED106 ED108 ED109 ED110 + ED205 + ED206 ("Did you mean signupCompleted") + ED207 + ED212, exit 1 (live golden ✓) → `seed` repaired key → demo-shop served variants + 3 signups (curl, cookie flow) → simulate 400 users (spec rates) → refresh → `check demo-shop` "No problems found." exit 0 (85% chance-to-win, no winner) → second batch 600 users `--prefix sim2-` control=0.08/annual_first=0.20/monthly_first=0.10 → refresh → ED215 annual_first 99.7%, exit 0. Action run step executed locally with GitHub env (scan pass/fail, check with secrets, missing-input error, step summary, repo-relative annotations) | Demo rates in README/DEMO_SCRIPT/seed hint changed to the clearer effect so the video reliably reaches ED215. Not exercised: the Action on real GitHub runners (needs the owner's push) |
+| 2026-11-27 | Final audit | all | full suite green (see M10) | Handoff |

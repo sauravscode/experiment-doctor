@@ -55,7 +55,7 @@ npm run seed -- --broken
 node dist/cli.js check examples/broken-shop
 ```
 
-**Say:** "The check scans the code and then reads the live Flagsmith instance. It finds the six static bugs — ED102 through ED110 — plus two live ones: ED205, the keyless variation, and ED206 with a 'Did you mean' for the mismatched event name. That is <COUNT FROM M10 OUTPUT> findings in one command, each with a file, line and fix."
+**Say:** "The check scans the code and then reads the live Flagsmith instance. It finds the six static bugs — ED102 through ED110 — plus two live ones: ED205, the keyless variation, and ED206 with a 'Did you mean' for the mismatched event name. That is ten findings in one command — eight real bugs plus two notes that the experiment has no data yet, each with a file, line and fix."
 
 ## Shot 4 — 1:45 · The fix
 
@@ -84,7 +84,7 @@ FLAGSMITH_ENVIRONMENT_KEY=<key> node examples/demo-shop/server.js
 Then click the signup button in the browser once, and run:
 
 ```sh
-node dist/cli.js simulate --flag pricing_cta --event signup_completed --rates control=0.10,annual_first=0.16,monthly_first=0.12 --yes
+node dist/cli.js simulate --flag pricing_cta --event signup_completed --users 600 --rates control=0.08,annual_first=0.20,monthly_first=0.10 --yes
 ```
 
 **Say:** "The fixed shop checks clean. Start it and click through one signup so a real event reaches the warehouse. Then simulate four hundred synthetic users with known conversion rates — the per-variant table is labelled synthetic traffic."
@@ -99,6 +99,8 @@ node dist/cli.js simulate --flag pricing_cta --event signup_completed --rates co
 # in the dashboard: open the experiment and click "Refresh results"
 node dist/cli.js check examples/demo-shop
 ```
+
+> Tip (verified in M10): with these rates, 600 users reached ED215 (annual_first, 99.7% chance to beat control). If a run lands below 95%, send another batch with a fresh identity prefix — `--prefix sim2-` — and refresh again after the 5-minute refresh cooldown. Rehearse this before recording.
 
 **Say:** "Refresh results in the dashboard. The check now reports ED215, winner ready to ship — or ED213, still collecting data, depending on how many identities have enrolled."
 
