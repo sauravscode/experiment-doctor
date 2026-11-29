@@ -1,0 +1,72 @@
+# Experiment Doctor starter stack — one-command self-hosted Flagsmith with
+# Experimentation (beta) enabled.
+#
+# The secret values below are DEV-ONLY defaults so that
+#   docker compose -f starter/docker-compose.yml up -d
+# works with zero setup. For anything that is not a throwaway local demo,
+# copy starter/.env.example to starter/.env and change all three secrets
+# before starting (compose reads starter/.env automatically).
+
+name: expdoctor-starter
+
+x-common-env: &common-env
+  DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/flagsmith"
+  USE_POSTGRES_FOR_ANALYTICS: "true"
+  ENVIRONMENT: production
+  DJANGO_ALLOWED_HOSTS: "*"
+  FLAGSMITH_DOMAIN: localhost:8000
+  DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-dev-only-change-me}"
+  WAREHOUSE_CREDENTIALS_SECRET: "${WAREHOUSE_CREDENTIALS_SECRET:-dev-only-change-me}"
+  TASK_RUN_METHOD: TASK_PROCESSOR
+  PROMETHEUS_ENABLED: "true"
+  EXPERIMENTATION_ENABLED: "true"
+
+services:
+  postgres:
+    image: postgres:15.5-alpine
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-password}"
+      POSTGRES_DB: flagsmith
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d flagsmith -U postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+      start_period: 20s
+
+  migrate-db:
+    image: docker.flagsmith.com/flagsmith/flagsmith:2.295.2
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *common-env
+    healthcheck:
+      disable: true
+
+  flagsmith:
+    image: docker.flagsmith.com/flagsmith/flagsmith:2.295.2
+    command: ["serve"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate-db:
+        condition: service_completed_successfully
+    environment: *common-env
+    restart: unless-stopped
+
+  flagsmith-task-processor:
+    image: docker.flagsmith.com/flagsmith/flagsmith:2.295.2
+    command: ["run-task-processor"]
+    ports:
+      - "8001:8000"
+    depends_on:
+      migrate-db:
+        condition: service_completed_successfully
+    environment: *common-env
+    restart: unless-stopped
+
+volumes:
+  pgdata:
