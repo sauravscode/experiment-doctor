@@ -239,6 +239,46 @@ describe('runScan', () => {
     expect(box.stderr).toContain('unknown key "unknown"');
   });
 
+  it('masks an env organisation key in a pre-resolution diagnostic', async () => {
+    const dir = makeTempDir();
+    const secret = 'abcde';
+    writeFileSync(join(dir, '.expdoctor.json'), JSON.stringify({ [secret]: true }), 'utf8');
+
+    const box = makeIo({ env: { FLAGSMITH_API_KEY: secret } });
+    const code = await runScan(dir, {}, box.io);
+
+    expect(code).toBe(2);
+    expect(box.stderr).toContain('unknown key "***"');
+    expect(box.stderr).not.toContain(secret);
+  });
+
+  it('masks a CLI-supplied organisation key in a pre-resolution diagnostic', async () => {
+    const dir = makeTempDir();
+    const secret = 'abcde';
+    writeFileSync(join(dir, '.expdoctor.json'), JSON.stringify({ [secret]: true }), 'utf8');
+
+    const box = makeIo({});
+    const code = await runScan(dir, { apiKey: secret }, box.io);
+
+    expect(code).toBe(2);
+    expect(box.stderr).toContain('unknown key "***"');
+    expect(box.stderr).not.toContain(secret);
+  });
+
+  it('masks both CLI and env organisation keys when only one is resolved', async () => {
+    const dir = makeTempDir();
+    const cliKey = 'cli-secret-1234';
+    const envKey = 'env-secret-1234';
+    writeFileSync(join(dir, '.expdoctor.json'), JSON.stringify({ [envKey]: true }), 'utf8');
+
+    const box = makeIo({ env: { FLAGSMITH_API_KEY: envKey } });
+    const code = await runScan(dir, { apiKey: cliKey }, box.io);
+
+    expect(code).toBe(2);
+    expect(box.stderr).toContain('unknown key "***"');
+    expect(box.stderr).not.toContain(envKey);
+  });
+
   it('emits no ANSI escapes for text output on a non-TTY', async () => {
     const box = makeIo({ isTTY: false });
     const code = await runScan(demoShop, { format: 'text' }, box.io);
@@ -371,5 +411,66 @@ describe('runCheck', () => {
     expect(ids.some((id) => /^ED1/.test(id))).toBe(false);
     expect(ids).not.toContain('ED206');
     expect(ids).toContain('ED205');
+  });
+
+  it('treats malformed live data as ED201 and exits 2 without a stack trace', async () => {
+    const nullDetail: Router = (url) =>
+      endsWith(url, '/experiments/1/') ? jsonResponse(null) : undefined;
+
+    const box = makeIo({
+      env: {
+        FLAGSMITH_API_URL: LIVE_API_URL,
+        FLAGSMITH_API_KEY: LIVE_API_KEY,
+        FLAGSMITH_ENVIRONMENT_KEY: ENV,
+      },
+      fetch: fetchMock([nullDetail, ...liveRoutes()]),
+    });
+
+    const code = await runCheck(
+      brokenShop,
+      { format: 'json', failOn: 'never', scan: true, ignore: [] },
+      box.io,
+    );
+
+    expect(code).toBe(2);
+    const parsed = JSON.parse(box.stdout) as {
+      findings: { ruleId: string; message: string }[];
+    };
+    expect(parsed.findings.map((finding) => finding.ruleId).sort()).toEqual([
+      'ED102',
+      'ED104',
+      'ED106',
+      'ED108',
+      'ED109',
+      'ED110',
+      'ED201',
+    ]);
+
+    const ed201 = parsed.findings.find((finding) => finding.ruleId === 'ED201');
+    expect(ed201?.message).toContain('unexpected response shape from Flagsmith');
+    expect(box.stdout).not.toContain('TypeError');
+    expect(box.stderr).not.toContain('TypeError');
+    expect(box.stdout).not.toContain('    at ');
+    expect(box.stderr).not.toContain('    at ');
+  });
+
+  it('reports only ED201 for malformed live data with --no-scan', async () => {
+    const nullDetail: Router = (url) =>
+      endsWith(url, '/experiments/1/') ? jsonResponse(null) : undefined;
+
+    const box = makeIo({
+      env: {
+        FLAGSMITH_API_URL: LIVE_API_URL,
+        FLAGSMITH_API_KEY: LIVE_API_KEY,
+        FLAGSMITH_ENVIRONMENT_KEY: ENV,
+      },
+      fetch: fetchMock([nullDetail, ...liveRoutes()]),
+    });
+
+    const code = await runCheck(brokenShop, { format: 'json', scan: false }, box.io);
+
+    expect(code).toBe(2);
+    const parsed = JSON.parse(box.stdout) as { findings: { ruleId: string }[] };
+    expect(parsed.findings.map((finding) => finding.ruleId)).toEqual(['ED201']);
   });
 });

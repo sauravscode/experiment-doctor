@@ -334,6 +334,33 @@ describe('ED110', () => {
     expect(findings[0]?.fix).toContain('npm install @flagsmith/nodejs@^9.1.0');
   });
 
+  it('uses the exact range message for @flagsmith/nodejs', () => {
+    const facts = emptyFacts({
+      dependencies: [dep({ name: '@flagsmith/nodejs', range: '^9.0.0', line: 12 })],
+    });
+    expect(findingsFor('ED110', facts)[0]?.message).toBe(
+      'Dependency @flagsmith/nodejs@^9.0.0 in package.json allows versions below 9.1.0, the minimum for Experimentation.',
+    );
+  });
+
+  it('uses the exact range message for @flagsmith/flagsmith', () => {
+    const facts = emptyFacts({
+      dependencies: [dep({ name: '@flagsmith/flagsmith', range: '^12.3.0', line: 4 })],
+    });
+    expect(findingsFor('ED110', facts)[0]?.message).toBe(
+      'Dependency @flagsmith/flagsmith@^12.3.0 in package.json allows versions below 12.4.0, the minimum for Experimentation.',
+    );
+  });
+
+  it('uses the exact pre-rename message for flagsmith-nodejs', () => {
+    const facts = emptyFacts({
+      dependencies: [dep({ name: 'flagsmith-nodejs', range: '^2.0.0', line: 7 })],
+    });
+    expect(findingsFor('ED110', facts)[0]?.message).toBe(
+      'Dependency flagsmith-nodejs@^2.0.0 in package.json uses the pre-rename package name; Experimentation needs @flagsmith/nodejs 9.1.0 or later.',
+    );
+  });
+
   it('accepts @flagsmith/nodejs ^9.4.0', () => {
     const facts = emptyFacts({
       dependencies: [dep({ name: '@flagsmith/nodejs', range: '^9.4.0' })],

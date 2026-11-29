@@ -11,6 +11,7 @@ import type { LiveSnapshot } from '../../src/api/types.js';
 
 const KEY = 'org-key-super-secret-0001';
 const ENV = 'ENVKEY_FIXTURE';
+const MALFORMED_REASON = 'unexpected response shape from Flagsmith';
 
 function fixture(name: string): unknown {
   const file = path.resolve(import.meta.dirname, '../fixtures/live', `${name}.json`);
@@ -134,6 +135,66 @@ describe('fetchSnapshot happy path', () => {
 
     // The environment probe is always the first request.
     expect(requests[0]?.pathname).toBe(`/api/v1/environments/${ENV}/`);
+  });
+
+  it('treats {} as an empty results envelope', async () => {
+    const { fetch } = fetchMock([
+      probeRoute,
+      (url) =>
+        endsWith(url, `/environments/${ENV}/warehouse-connections/`) ? jsonResponse([]) : undefined,
+      experimentsRoute,
+      (url) =>
+        endsWith(url, '/experiments/3/results/') ? jsonResponse({}) : undefined,
+      (url) =>
+        endsWith(url, '/experiments/1/results/') ? jsonResponse(fixture('results-populated')) : undefined,
+      (url) =>
+        endsWith(url, '/experiments/3/')
+          ? jsonResponse(fixture('experiment-detail-paused-keyless'))
+          : undefined,
+      (url) =>
+        endsWith(url, '/experiments/1/') ? jsonResponse(fixture('experiment-detail-running')) : undefined,
+      metricsRoute,
+    ]);
+    const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
+
+    const snapshot = await client.fetchSnapshot(ENV);
+    expect(snapshot.results[3]).toBeNull();
+    expect(snapshot.results[1]).not.toBeNull();
+  });
+
+  it('accepts an explicit null payload before computation', async () => {
+    const { fetch } = fetchMock([
+      probeRoute,
+      (url) =>
+        endsWith(url, `/environments/${ENV}/warehouse-connections/`) ? jsonResponse([]) : undefined,
+      experimentsRoute,
+      (url) =>
+        endsWith(url, '/experiments/3/results/') ? jsonResponse(fixture('results-null')) : undefined,
+      (url) =>
+        endsWith(url, '/experiments/1/results/')
+          ? jsonResponse({
+              results: {
+                as_of: null,
+                last_error_at: null,
+                refresh_requested_at: null,
+                is_final: false,
+                payload: null,
+              },
+            })
+          : undefined,
+      (url) =>
+        endsWith(url, '/experiments/3/')
+          ? jsonResponse(fixture('experiment-detail-paused-keyless'))
+          : undefined,
+      (url) =>
+        endsWith(url, '/experiments/1/') ? jsonResponse(fixture('experiment-detail-running')) : undefined,
+      metricsRoute,
+    ]);
+    const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
+
+    const snapshot = await client.fetchSnapshot(ENV);
+    expect(snapshot.results[1]).toMatchObject({ as_of: null, payload: null });
+    expect(snapshot.results[3]).toBeNull();
   });
 
   it('sends the Api-Key header, Accept header and a timeout signal', async () => {
@@ -373,5 +434,170 @@ describe('error mapping', () => {
     const snapshot: LiveSnapshot = await client.fetchSnapshot(ENV);
     expect(snapshot.warehouseEvents).toBeNull();
     expect(requests.some((url) => url.pathname.includes('/events/'))).toBe(false);
+  });
+});
+
+describe('malformed successful responses', () => {
+  const cases: { name: string; route: Router; path: string }[] = [
+    {
+      name: 'a null experiment detail',
+      route: (url) => (endsWith(url, '/experiments/1/') ? jsonResponse(null) : undefined),
+      path: '/experiments/1/',
+    },
+    {
+      name: 'an experiment detail missing its feature',
+      route: (url) =>
+        endsWith(url, '/experiments/1/')
+          ? jsonResponse({ id: 1, name: 'Pricing CTA test', status: 'running', metrics: [], experiment_rollout: null })
+          : undefined,
+      path: '/experiments/1/',
+    },
+    {
+      name: 'an experiment detail missing multivariate options',
+      route: (url) =>
+        endsWith(url, '/experiments/1/')
+          ? jsonResponse({
+              id: 1,
+              name: 'Pricing CTA test',
+              status: 'running',
+              feature: { name: 'pricing_cta' },
+              metrics: [],
+              experiment_rollout: null,
+            })
+          : undefined,
+      path: '/experiments/1/',
+    },
+    {
+      name: 'an experiment detail missing its rollout',
+      route: (url) =>
+        endsWith(url, '/experiments/1/')
+          ? jsonResponse({
+              id: 1,
+              name: 'Pricing CTA test',
+              status: 'running',
+              feature: { name: 'pricing_cta', multivariate_options: [] },
+              metrics: [],
+            })
+          : undefined,
+      path: '/experiments/1/',
+    },
+    {
+      name: 'an array results envelope',
+      route: (url) =>
+        endsWith(url, '/experiments/1/results/') ? jsonResponse({ results: [] }) : undefined,
+      path: '/experiments/1/results/',
+    },
+    {
+      name: 'a result record with a malformed nested inference',
+      route: (url) =>
+        endsWith(url, '/experiments/1/results/')
+          ? jsonResponse({
+              results: {
+                as_of: null,
+                payload: {
+                  srm_p_value: null,
+                  metrics: [
+                    {
+                      metric_id: 1,
+                      variants: { control: { n: 100 } },
+                      inference: { annual_first: { lift: 'not a number' } },
+                    },
+                  ],
+                },
+              },
+            })
+          : undefined,
+      path: '/experiments/1/results/',
+    },
+    {
+      name: 'a primitive list body',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`) ? jsonResponse('nope') : undefined,
+      path: '/environments/ENVKEY_FIXTURE/experiments/',
+    },
+    {
+      name: 'a list object without results',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`) ? jsonResponse({ count: 2 }) : undefined,
+      path: '/environments/ENVKEY_FIXTURE/experiments/',
+    },
+    {
+      name: 'null list results paired with a continuation',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`)
+          ? jsonResponse({
+              results: null,
+              next: 'http://localhost:8000/api/v1/environments/ENVKEY_FIXTURE/experiments/?page=2',
+            })
+          : undefined,
+      path: '/environments/ENVKEY_FIXTURE/experiments/',
+    },
+    {
+      name: 'a null list row',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`) ? jsonResponse({ results: [null] }) : undefined,
+      path: '/environments/ENVKEY_FIXTURE/experiments/',
+    },
+    {
+      name: 'malformed warehouse events',
+      route: (url) =>
+        endsWith(url, '/warehouse-connections/1/events/')
+          ? jsonResponse({ events: 'not-an-array', is_truncated: false })
+          : undefined,
+      path: '/warehouse-connections/1/events/',
+    },
+    {
+      name: 'a metric row with a malformed definition',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiment-metrics/`)
+          ? jsonResponse({ results: [{ id: 1, name: 'Signup completed', definition: {} }] })
+          : undefined,
+      path: '/experiment-metrics/',
+    },
+  ];
+
+  for (const { name, route, path } of cases) {
+    it(`rejects ${name}`, async () => {
+      const { fetch } = fetchMock([
+        route,
+        probeRoute,
+        warehouseRoute,
+        eventsRoute,
+        experimentsRoute,
+        ...detailRoutes,
+        metricsRoute,
+      ]);
+      const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
+
+      const err = await rejection(client.fetchSnapshot(ENV));
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.kind).toBe('http');
+      expect(err.status).toBe(200);
+      expect(err.path).toContain(path);
+      expect(err.message).toContain(MALFORMED_REASON);
+    });
+  }
+
+  it('rejects invalid JSON with a 200 status', async () => {
+    const { fetch } = fetchMock([
+      (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`)
+          ? new Response('{"results":', { status: 200, headers: { 'Content-Type': 'application/json' } })
+          : undefined,
+      probeRoute,
+      warehouseRoute,
+      eventsRoute,
+      experimentsRoute,
+      ...detailRoutes,
+      metricsRoute,
+    ]);
+    const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
+
+    const err = await rejection(client.fetchSnapshot(ENV));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.kind).toBe('http');
+    expect(err.status).toBe(200);
+    expect(err.path).toContain('/environments/ENVKEY_FIXTURE/experiments/');
+    expect(err.message).toContain(MALFORMED_REASON);
   });
 });

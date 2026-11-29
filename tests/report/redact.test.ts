@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { redact } from '../../src/report/redact.js';
 
 describe('redact', () => {
-  it('replaces secrets of length 8 or more with ***', () => {
-    expect(redact('key=supersecret123 here', ['supersecret123'])).toBe('key=*** here');
+  it('replaces secrets of length 4 or more with ***', () => {
+    expect(redact('key=abcd here', ['abcd'])).toBe('key=*** here');
+    expect(redact('key=short here', ['short'])).toBe('key=*** here');
   });
 
-  it('ignores secrets shorter than 8 characters', () => {
-    expect(redact('short secret', ['short'])).toBe('short secret');
+  it('ignores secrets shorter than 4 characters', () => {
+    expect(redact('abc', ['abc'])).toBe('abc');
   });
 
   it('ignores undefined secrets', () => {

@@ -351,12 +351,16 @@ const ED110: Rule = {
       if (!isJsPackage && !isNodePackage) continue;
 
       let fires = false;
+      let minimum = '12.4.0';
       if (dep.name === 'flagsmith-nodejs') {
         fires = true;
+        minimum = '9.1.0';
       } else if (isJsPackage) {
+        minimum = '12.4.0';
         const min = minVersionForRange(dep.range);
         fires = min !== null && lt(min, '12.4.0');
       } else {
+        minimum = '9.1.0';
         const min = minVersionForRange(dep.range);
         fires = min !== null && lt(min, '9.1.0');
       }
@@ -366,13 +370,17 @@ const ED110: Rule = {
         ? 'npm install @flagsmith/flagsmith@^12.4.0'
         : 'npm install @flagsmith/nodejs@^9.1.0';
       const renameNote = dep.name === 'flagsmith-nodejs' ? ' (the old name flagsmith-nodejs was renamed before 9.0.0)' : '';
-      const renamedMessage = dep.name === 'flagsmith-nodejs' ? ' and uses the pre-rename package name' : '';
+
+      const message =
+        dep.name === 'flagsmith-nodejs'
+          ? `Dependency flagsmith-nodejs@${dep.range} in ${dep.packageJson} uses the pre-rename package name; Experimentation needs @flagsmith/nodejs 9.1.0 or later.`
+          : `Dependency ${dep.name}@${dep.range} in ${dep.packageJson} allows versions below ${minimum}, the minimum for Experimentation.`;
 
       findings.push({
         ruleId: 'ED110',
         severity: 'error',
         title: 'Flagsmith SDK too old for Experimentation',
-        message: `Dependency ${dep.name}@${dep.range} in ${dep.packageJson} is too old for Experimentation${renamedMessage}.`,
+        message,
         fix: `${command}${renameNote}.`,
         docsUrl: DOCS.RUN,
         location: loc(dep.packageJson, dep.line, 1),

@@ -15,6 +15,7 @@ import type { Finding } from './rules/types.js';
 import { scan } from './scan/index.js';
 import type { CodeFacts } from './scan/types.js';
 import { render, renderMarkdown } from './report/index.js';
+import { redact } from './report/redact.js';
 import { shouldUseColor } from './report/text.js';
 import {
   createSdkClient,
@@ -67,13 +68,21 @@ function appendStepSummary(
   }
 }
 
+/** Writes a diagnostic to stderr after masking known organisation secrets. */
+function makeDiagnosticWriter(
+  io: CliIo,
+  secrets: readonly (string | undefined)[],
+): (s: string) => void {
+  return (s: string) => io.stderr(redact(s, secrets));
+}
+
 function writeReport(
   cfg: ResolvedConfig,
   findings: Finding[],
   io: CliIo,
+  secrets: readonly (string | undefined)[],
 ): void {
   const color = cfg.format === 'text' && shouldUseColor(io.env, io.isTTY);
-  const secrets = [cfg.apiKey];
   // Annotation paths must be relative to the workspace (cwd in GitHub Actions).
   const pathPrefix = path.relative(process.cwd(), cfg.root).split(path.sep).join('/');
   io.stdout(render(cfg.format, { root: cfg.displayRoot, findings }, { color, secrets, pathPrefix }));
@@ -94,11 +103,14 @@ export async function runScan(
   opts: CliOptions,
   io: CliIo,
 ): Promise<0 | 1 | 2> {
+  const secrets = [opts.apiKey, io.env.FLAGSMITH_API_KEY];
+  const stderr = makeDiagnosticWriter(io, secrets);
+
   let cfg: ResolvedConfig;
   try {
     cfg = resolveConfig(pathArg, opts, io.env);
   } catch (err) {
-    io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    stderr(`expdoctor: ${errorMessage(err)}\n`);
     return 2;
   }
 
@@ -107,16 +119,16 @@ export async function runScan(
     facts = await scan(cfg.root, {
       ignore: cfg.ignore,
       onSkip: io.env.EXPDOCTOR_DEBUG
-        ? (file: string, reason: string) => io.stderr(`debug: skipped ${file}: ${reason}\n`)
+        ? (file: string, reason: string) => stderr(`debug: skipped ${file}: ${reason}\n`)
         : undefined,
     });
   } catch (err) {
-    io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    stderr(`expdoctor: ${errorMessage(err)}\n`);
     return 2;
   }
 
   const findings = runRules(facts, null, cfg.rules);
-  writeReport(cfg, findings, io);
+  writeReport(cfg, findings, io, secrets);
   return exitCodeFor(findings, cfg.failOn);
 }
 
@@ -126,11 +138,14 @@ export async function runCheck(
   opts: CliOptions & { scan?: boolean },
   io: CliIo,
 ): Promise<0 | 1 | 2> {
+  const secrets = [opts.apiKey, io.env.FLAGSMITH_API_KEY];
+  const stderr = makeDiagnosticWriter(io, secrets);
+
   let cfg: ResolvedConfig;
   try {
     cfg = resolveConfig(pathArg, opts, io.env);
   } catch (err) {
-    io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    stderr(`expdoctor: ${errorMessage(err)}\n`);
     return 2;
   }
 
@@ -139,7 +154,7 @@ export async function runCheck(
   if (cfg.apiKey === undefined) missing.push('FLAGSMITH_API_KEY (or --api-key)');
   if (cfg.environmentKey === undefined) missing.push('FLAGSMITH_ENVIRONMENT_KEY (or --environment-key)');
   if (missing.length > 0) {
-    io.stderr(`expdoctor: check needs ${missing.join(', ')}\n`);
+    stderr(`expdoctor: check needs ${missing.join(', ')}\n`);
     return 2;
   }
 
@@ -153,11 +168,11 @@ export async function runCheck(
       facts = await scan(cfg.root, {
         ignore: cfg.ignore,
         onSkip: io.env.EXPDOCTOR_DEBUG
-          ? (file: string, reason: string) => io.stderr(`debug: skipped ${file}: ${reason}\n`)
+          ? (file: string, reason: string) => stderr(`debug: skipped ${file}: ${reason}\n`)
           : undefined,
       });
     } catch (err) {
-      io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+      stderr(`expdoctor: ${errorMessage(err)}\n`);
       return 2;
     }
   }
@@ -173,7 +188,7 @@ export async function runCheck(
   }
 
   const findings = runRules(facts, snapshot, cfg.rules, extra);
-  writeReport(cfg, findings, io);
+  writeReport(cfg, findings, io, secrets);
   return connectionFailed ? 2 : exitCodeFor(findings, cfg.failOn);
 }
 
@@ -185,11 +200,13 @@ export async function runSimulate(
     createClient?: (envKey: string, sdkUrl: string, eventsUrl: string) => SimClient;
   },
 ): Promise<0 | 2> {
+  const stderr = makeDiagnosticWriter(io, [io.env.FLAGSMITH_API_KEY]);
+
   let parsed: ParsedSimulateArgs;
   try {
     parsed = parseSimulateArgs(raw, io.env);
   } catch (err) {
-    io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+    stderr(`expdoctor: ${errorMessage(err)}\n`);
     return 2;
   }
 
@@ -208,9 +225,9 @@ export async function runSimulate(
     return 0;
   } catch (err) {
     if (err instanceof SimulateError) {
-      io.stderr(`expdoctor: ${errorMessage(err)}\n`);
+      stderr(`expdoctor: ${errorMessage(err)}\n`);
     } else {
-      io.stderr(`expdoctor: simulate failed: ${errorMessage(err)}\n`);
+      stderr(`expdoctor: simulate failed: ${errorMessage(err)}\n`);
     }
     return 2;
   }

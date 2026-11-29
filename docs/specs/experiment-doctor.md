@@ -63,7 +63,7 @@ Read-only by design: `scan` and `check` never mutate Flagsmith. `simulate` sends
 - R9. Starter kit: `starter/docker-compose.yml` (pinned Flagsmith image, `EXPERIMENTATION_ENABLED: 'true'`), `starter/.env.example`, `scripts/seed-demo.mjs`.
 - R10. Two example apps: `examples/demo-shop` (correct; scan reports zero errors and zero warnings) and `examples/broken-shop` (scan reports exactly the golden set).
 - R11. README with problem, 60-second quickstart, rule catalogue table, architecture diagram (Mermaid), CI usage, starter kit and limitations. `docs/DEMO_SCRIPT.md` with a shot list that runs **under 3 minutes** (the form's limit). MIT `LICENSE`. `docs/SUBMISSION.md` with draft answers for every field of the submission form.
-- R12. Secrets: the API key is read only from the env var or `--api-key`. It is never printed, logged or written to reports. Reports redact any string equal to the key.
+- R12. Secrets: the organisation API key is read only from `FLAGSMITH_API_KEY` or `--api-key`. The CLI does not intentionally emit it, and literal occurrences of supplied values of at least four characters in report data and command diagnostics are masked as `***`. Shorter values are outside the masking threshold.
 
 ## Out of scope
 
@@ -81,7 +81,7 @@ Read-only by design: `scan` and `check` never mutate Flagsmith. `simulate` sends
 - Monorepos: several `package.json` files are each checked. `node_modules`, `dist`, `build`, `.next`, `coverage`, `.git` and `--ignore`/config globs are skipped. Files over 1 MiB are skipped with a debug note.
 - Unparseable files: TypeScript's parser is error-tolerant. Never crash; continue.
 - API paginated vs plain-array responses: the client accepts both `[...]` and `{ results: [...], next }` and follows `next` (absolute URL) until null, capped at 50 pages.
-- API errors: 401 gives ED201; 404 on the `GET environments/{envKey}/` probe gives ED202 with "environment key not found"; 403 on `warehouse-connections/` gives ED202 (Experimentation disabled or non-admin key; M0: an unknown env key also yields 403 there, which is why the probe runs first); network/timeout (15 s) gives ED201. All of these end live checking gracefully and still print the static findings, with exit code 2.
+- API errors: 401 gives ED201; 404 on the `GET environments/{envKey}/` probe gives ED202 with "environment key not found"; 403 on `warehouse-connections/` gives ED202 (Experimentation disabled or non-admin key; M0: an unknown env key also yields 403 there, which is why the probe runs first); network/timeout (15 s) gives ED201; a malformed successful response (a 2xx body that does not match the expected shape) also gives ED201 with the constant reason `unexpected response shape from Flagsmith`. All of these end live checking gracefully and still print the static findings, with exit code 2.
 - Throttled or unsupported warehouse event listing (HTTP 400/503 from `.../events/`): ED207 is skipped with an info note, not an error.
 - Completed experiments: ignored by all live rules except listing. Paused ones are reported (ED209).
 - Windows paths: report paths are POSIX-style and relative to the scan root.
@@ -105,7 +105,7 @@ src/
   rules/
     types.ts             Finding, Rule, RuleContext
     static.ts            ED101–ED110
-    live.ts              ED111, ED201–ED217
+    live.ts              ED111, ED201–ED216
     index.ts             registry, severity overrides, ordering
     levenshtein.ts
   report/
@@ -228,7 +228,7 @@ Docs URLs: `RUN` = https://docs.flagsmith.com/experimentation/run-an-experiment,
 
 | ID | Sev | Title | Trigger (exact) | Fix content | Docs |
 |---|---|---|---|---|---|
-| ED201 | error | Cannot reach Flagsmith | Network error/timeout or HTTP 401 on the first request. Message includes host and status, never the key. | Check `FLAGSMITH_API_URL` and the Organisation API key. | — |
+| ED201 | error | Cannot reach Flagsmith | Network error/timeout, HTTP 401, or a malformed successful response on a live API request. Message includes host and status, never the key. | Check `FLAGSMITH_API_URL` and the Organisation API key. | — |
 | ED202 | error | Experimentation API unavailable | HTTP 404 on the `GET environments/{envKey}/` probe, or HTTP 403 on `warehouse-connections/`. | 403: set `EXPERIMENTATION_ENABLED=true` on the API container and ensure the key is an admin key. 404: check `FLAGSMITH_ENVIRONMENT_KEY`. | SELF |
 | ED203 | error | No warehouse connected | Warehouse list empty. | Environment Settings > Warehouse > enable (self-hosted: "Flagsmith database"). The ingestion service rejects events otherwise. | WAREHOUSE |
 | ED204 | error / warning | Warehouse not connected | Connection status `errored` (error) or `created`/`pending_connection` (warning). Include `status_detail`. | Fix credentials, or wait (the first event can take hours on external warehouses). | WAREHOUSE |
@@ -242,7 +242,7 @@ Docs URLs: `RUN` = https://docs.flagsmith.com/experimentation/run-an-experiment,
 | ED212 | info | Results not computed yet | Status `running` and results `null` or `payload` null. | Click "Refresh results" or `POST .../experiments/<id>/results/refresh/` (max once per 5 min). | ANALYSE |
 | ED213 | info | Collecting data | Any variant in any metric result with `n < 50`. The message lists per-variant `n`. | Keep the experiment running; results show from 50 identities per variant. | ANALYSE |
 | ED214 | error | Sample ratio mismatch | `payload.srm_p_value !== null && payload.srm_p_value < 0.001`. | Traffic did not split as configured; do not act on results. Check that the same identifier is used everywhere and for bots/caching. | ANALYSE |
-| ED215 | info | Winner ready to ship | A variant's `inference[k].chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, lift as %, and the CI. | End the experiment, set the flag so everyone gets the winner, then remove the losing variations. | ANALYSE |
+| ED215 | info | Winner ready to ship | A variant's `inference[k].chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, lift as %, and the CI. Not reported when the same results show a sample ratio mismatch (ED214). | End the experiment, set the flag so everyone gets the winner, then remove the losing variations. | ANALYSE |
 | ED216 | info | Results are stale | Status `running` and `as_of` older than 24 h. | Refresh results. | ANALYSE |
 | ED111 | warning | Experiment flag read without recording exposure | Scan enabled; a non-completed experiment's `feature.name` appears in `flagReadCalls` and in **no** experimentFlagCall. | Use `getExperimentFlag()` / `useExperiment()` or call `trackExposureEvent()`. | RUN |
 
@@ -313,7 +313,7 @@ General rules for every worker brief: read this spec first. Do not edit files ou
   3. `config.ts` loads and validates `.expdoctor.json` (R7) and env/flags (`--api-url`/`FLAGSMITH_API_URL`, `--api-key`/`FLAGSMITH_API_KEY`, `--environment-key`/`FLAGSMITH_ENVIRONMENT_KEY`, `--format`, `--fail-on`, `--ignore` (repeatable)). Flags override env, env overrides defaults.
   4. JSON reporter output: `{ "version": "0.1.0", "root": string, "summary": { "error": n, "warning": n, "info": n }, "findings": Finding[] }`, stable key order, 2-space indent.
   5. Text reporter: groups by severity, prints `ruleId  file:line:col  title`, then indented message and `fix:` lines, then a summary line. No colour when `NO_COLOR` is set or stdout is not a TTY (tested).
-  6. `redact(text, secrets)` replaces each secret (length ≥ 8) with `***`; every reporter applies it.
+  6. `redact(text, secrets)` replaces each secret (length ≥ 4) with `***`; every reporter applies it.
 - Verify: `npm run typecheck && npm test`
 - Status: **accepted 2026-11-27** (see progress log)
 - **Checkpoint audit after M3.**

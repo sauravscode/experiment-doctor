@@ -14,35 +14,37 @@ export function renderJson(
   opts: { secrets?: readonly (string | undefined)[] } = {},
 ): string {
   const summary = summarize(input.findings);
+  const secrets = opts.secrets ?? [];
+  const safe = (value: string): string => redact(value, secrets);
 
   const findings = input.findings.map((finding) => {
     const out: Record<string, unknown> = {
       ruleId: finding.ruleId,
       severity: finding.severity,
-      title: finding.title,
-      message: finding.message,
-      fix: finding.fix,
+      title: safe(finding.title),
+      message: safe(finding.message),
+      fix: safe(finding.fix),
     };
-    if (finding.docsUrl !== undefined) out.docsUrl = finding.docsUrl;
+    if (finding.docsUrl !== undefined) out.docsUrl = safe(finding.docsUrl);
     if (finding.location !== undefined) {
       out.location = {
-        file: finding.location.file,
+        file: safe(finding.location.file),
         line: finding.location.line,
         column: finding.location.column,
       };
     }
     if (finding.experiment !== undefined) {
-      out.experiment = { id: finding.experiment.id, name: finding.experiment.name };
+      out.experiment = { id: finding.experiment.id, name: safe(finding.experiment.name) };
     }
     return out;
   });
 
   const obj = {
     version: VERSION,
-    root: input.root,
+    root: safe(input.root),
     summary,
     findings,
   };
 
-  return redact(JSON.stringify(obj, null, 2) + '\n', opts.secrets ?? []);
+  return `${JSON.stringify(obj, null, 2)}\n`;
 }

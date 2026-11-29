@@ -81,4 +81,45 @@ describe('renderJson', () => {
     expect(output).toContain('***');
     expect(output).not.toContain(secret);
   });
+
+  it('redacts the root and nested fields with quotes and backslashes', () => {
+    const secret = 'ab"cd\\efgh';
+    const finding: Finding = {
+      ruleId: 'ED999',
+      severity: 'error',
+      title: 'Secret leak',
+      message: `before ${secret} after`,
+      fix: 'fix',
+      experiment: { id: 1, name: `exp-${secret}-name` },
+    };
+
+    const output = renderJson({ root: `root-${secret}-dir`, findings: [finding] }, { secrets: [secret] });
+    const parsed = JSON.parse(output) as {
+      root: string;
+      findings: { message: string; experiment: { name: string } }[];
+    };
+
+    expect(parsed.root).toBe('root-***-dir');
+    expect(parsed.findings[0]!.message).toBe('before *** after');
+    expect(parsed.findings[0]!.experiment.name).toBe('exp-***-name');
+    expect(output).not.toContain(secret);
+  });
+
+  it('keeps the findings array intact when the secret looks like a JSON key', () => {
+    const secret = '"findings"';
+    const finding: Finding = {
+      ruleId: 'ED999',
+      severity: 'info',
+      title: 'Title',
+      message: `secret ${secret}`,
+      fix: 'fix',
+    };
+
+    const output = renderJson({ root: '.', findings: [finding] }, { secrets: [secret] });
+    const parsed = JSON.parse(output) as { findings: unknown[] };
+
+    expect(parsed.findings).toHaveLength(1);
+    expect(output).toContain('"findings"');
+    expect(output).not.toContain(`secret ${secret}`);
+  });
 });

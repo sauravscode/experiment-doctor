@@ -6,6 +6,7 @@ import type {
   ExperimentDetail,
   LiveSnapshot,
   Metric,
+  ResultsPayload,
   ResultsRecord,
   WarehouseConnection,
 } from '../../src/api/types.js';
@@ -52,6 +53,44 @@ const metrics = fixture<{ results: Metric[] }>('metrics-list').results;
 const populatedResults = fixture<{ results: ResultsRecord }>('results-populated').results;
 const warehouseConnections = fixture<WarehouseConnection[]>('warehouse-connections');
 const baseWarehouse = warehouseConnections[0]!;
+
+/** Independent copies so the SRM tests never mutate the shared fixtures. */
+function experimentCopy(id: number): ExperimentDetail {
+  return {
+    ...runningDetail,
+    id,
+    name: `Experiment ${id}`,
+    feature: { ...runningDetail.feature, name: `feature_${id}` },
+  };
+}
+
+function winningPayload(srmPValue: number | null, chanceToWin: number): ResultsPayload {
+  return {
+    srm_p_value: srmPValue,
+    metrics: [
+      {
+        metric_id: 1,
+        variants: {
+          control: { n: 100, sum: 10, sum_squares: 10 },
+          winner: { n: 100, sum: 40, sum_squares: 40 },
+        },
+        inference: {
+          winner: { lift: 3.0, ci_low: 0.5, ci_high: 5.5, chance_to_win: chanceToWin },
+        },
+      },
+    ],
+  };
+}
+
+function resultsRecord(payload: ResultsPayload): ResultsRecord {
+  return {
+    as_of: '2026-11-27T12:00:00Z',
+    last_error_at: null,
+    refresh_requested_at: null,
+    is_final: false,
+    payload,
+  };
+}
 
 function apiError(
   kind: 'unreachable' | 'unauthorized' | 'forbidden' | 'environment-not-found' | 'http',
@@ -427,6 +466,47 @@ describe('ED215', () => {
       },
     };
     expect(runLive('ED215', snapshot({ experiments: [runningDetail], results: { 1: rec } }))).toHaveLength(0);
+  });
+});
+
+describe('ED214/ED215 SRM exclusion', () => {
+  it('reports ED214 only for the SRM experiment and ED215 only for the boundary experiment', () => {
+    const srm = experimentCopy(11);
+    const boundary = experimentCopy(12);
+    const snap = snapshot({
+      experiments: [srm, boundary],
+      results: {
+        11: resultsRecord(winningPayload(0.0001, 0.99)),
+        12: resultsRecord(winningPayload(0.001, 0.95)),
+      },
+    });
+
+    expect(runLive('ED214', snap).map((finding) => finding.experiment?.id)).toEqual([11]);
+    expect(runLive('ED215', snap).map((finding) => finding.experiment?.id)).toEqual([12]);
+  });
+
+  it('still suppresses ED215 for the SRM experiment when ED214 is configured off', () => {
+    const srm = experimentCopy(11);
+    const boundary = experimentCopy(12);
+    const snap = snapshot({
+      experiments: [srm, boundary],
+      results: {
+        11: resultsRecord(winningPayload(0.0001, 0.99)),
+        12: resultsRecord(winningPayload(0.001, 0.95)),
+      },
+    });
+
+    const findings = runRules(null, snap, { ED214: 'off' });
+    expect(findings.filter((finding) => finding.ruleId === 'ED214')).toHaveLength(0);
+    expect(findings.filter((finding) => finding.ruleId === 'ED215').map((finding) => finding.experiment?.id)).toEqual([12]);
+  });
+
+  it('treats zero as an SRM p-value', () => {
+    const srm = experimentCopy(11);
+    const snap = snapshot({ experiments: [srm], results: { 11: resultsRecord(winningPayload(0, 0.99)) } });
+
+    expect(runLive('ED214', snap)).toHaveLength(1);
+    expect(runLive('ED215', snap)).toHaveLength(0);
   });
 });
 

@@ -99,4 +99,13 @@ describe('renderMarkdown', () => {
     expect(output).toContain('***');
     expect(output).not.toContain(secret);
   });
+
+  it('redacts pipe-containing secrets before Markdown escaping', () => {
+    const secret = 'ab|cd';
+    const findings = [finding({ message: `secret ${secret} and normal | pipe` })];
+    const output = renderMarkdown({ root: '.', findings }, { secrets: [secret] });
+
+    expect(output).toContain('secret *** and normal \\| pipe');
+    expect(output).not.toContain(secret);
+  });
 });

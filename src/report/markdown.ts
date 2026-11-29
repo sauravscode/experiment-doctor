@@ -33,6 +33,7 @@ export function renderMarkdown(
   opts: { secrets?: readonly (string | undefined)[] } = {},
 ): string {
   const summary = summarize(input.findings);
+  const secrets = opts.secrets ?? [];
   const lines: string[] = [
     '## Experiment Doctor report',
     '',
@@ -61,13 +62,15 @@ export function renderMarkdown(
       lines.push('| Rule | Location | Message | Fix |');
       lines.push('| --- | --- | --- | --- |');
       for (const finding of items) {
+        const message = escapeCell(redact(finding.message, secrets));
+        const fix = escapeCell(redact(finding.fix, secrets));
         lines.push(
-          `| ${ruleCell(finding)} | ${locationCell(finding)} | ${escapeCell(finding.message)} | ${escapeCell(finding.fix)} |`,
+          `| ${ruleCell(finding)} | ${locationCell(finding)} | ${message} | ${fix} |`,
         );
       }
     }
   }
 
   const output = `${lines.join('\n')}\n`;
-  return redact(output, opts.secrets ?? []);
+  return redact(output, secrets);
 }

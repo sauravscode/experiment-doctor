@@ -210,7 +210,7 @@ ED109  server.js:23:19  Events may be lost on exit (Node)
 
 ```text
 ED110  package.json:9:1  Flagsmith SDK too old for Experimentation
-    Dependency @flagsmith/nodejs@^9.0.0 in package.json is too old for Experimentation.
+    Dependency @flagsmith/nodejs@^9.0.0 in package.json allows versions below 9.1.0, the minimum for Experimentation.
     fix: npm install @flagsmith/nodejs@^9.1.0.
     docs: https://docs.flagsmith.com/experimentation/run-an-experiment
 ```
@@ -246,7 +246,7 @@ ED111  App.tsx:40:5  Experiment flag read without recording exposure
 
 **Severity:** error
 
-**Fires when:** the first Admin API request fails with a network error, a timeout (15 s), or HTTP 401. The message includes the host and status, never the API key.
+**Fires when:** the first Admin API request fails with a network error, a timeout (15 s), HTTP 401, or the API returns a malformed successful response (the constant reason `unexpected response shape from Flagsmith`). The message includes the host and status, never the API key.
 
 **Why it matters:** without a reachable, authenticated API the live checks cannot run. The doctor still prints any static findings and exits with code 2.
 
@@ -551,7 +551,7 @@ ED214  -  Sample ratio mismatch
 
 **Severity:** info
 
-**Fires when:** a variant's `chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, the lift as a percentage, and the confidence interval.
+**Fires when:** a variant's `chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, the lift as a percentage, and the confidence interval. Not reported when the same results show a sample ratio mismatch (ED214).
 
 **Why it matters:** this is the happy finding — the experiment has a clear winner and you can ship it.
 

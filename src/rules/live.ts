@@ -1,4 +1,10 @@
-import type { ExperimentDetail, ExperimentMetricLink, LiveSnapshot, Metric } from '../api/types.js';
+import type {
+  ExperimentDetail,
+  ExperimentMetricLink,
+  LiveSnapshot,
+  Metric,
+  ResultsPayload,
+} from '../api/types.js';
 import { ApiError } from '../api/client.js';
 import { levenshtein } from './levenshtein.js';
 import { DOCS } from './static.js';
@@ -18,6 +24,14 @@ function metricFor(snapshot: LiveSnapshot, metricId: number): Metric | undefined
 
 function eventForLink(snapshot: LiveSnapshot, link: ExperimentMetricLink): string | null {
   return metricFor(snapshot, link.metric)?.definition.event ?? null;
+}
+
+/**
+ * Shared by ED214 and ED215: a present, validated payload shows a sample ratio
+ * mismatch when the SRM p-value is below Flagsmith's warning threshold.
+ */
+function hasSampleRatioMismatch(payload: ResultsPayload): boolean {
+  return payload.srm_p_value !== null && payload.srm_p_value < 0.001;
 }
 
 function makeFinding(
@@ -538,8 +552,8 @@ export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
       for (const experiment of snapshot.experiments) {
         const record = snapshot.results[experiment.id];
         if (record === undefined || record === null || record.payload === null) continue;
+        if (!hasSampleRatioMismatch(record.payload)) continue;
         const pValue = record.payload.srm_p_value;
-        if (pValue === null || pValue >= 0.001) continue;
 
         findings.push(
           makeFinding(
@@ -575,6 +589,7 @@ export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
       for (const experiment of snapshot.experiments) {
         const record = snapshot.results[experiment.id];
         if (record === undefined || record === null || record.payload === null) continue;
+        if (hasSampleRatioMismatch(record.payload)) continue;
 
         const firstLink = experiment.metrics[0];
         if (firstLink === undefined) continue;
