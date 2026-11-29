@@ -114,7 +114,7 @@ src/
     simulate.ts          traffic generator (seeded PRNG: mulberry32)
 ```
 
-**Core types** (in `src/rules/types.ts` and `src/scan/extract.ts`; fields are fixed and later milestones depend on them):
+**Core types** (manager wrote them verbatim before M2: `Severity`/`Location`/`Finding` in `src/rules/types.ts`; the CodeFacts family in `src/scan/types.ts`, which `src/scan/extract.ts` re-exports; fields are fixed and later milestones depend on them; workers must not change these two files without manager approval):
 
 ```ts
 export type Severity = 'error' | 'warning' | 'info';
@@ -146,7 +146,7 @@ export interface CodeFacts {
   flagReadCalls: (NamedCall & { kind: 'getValue' | 'hasFeature' | 'getFlag' | 'getFeatureValue' | 'isFeatureEnabled' })[];
   identifyCalls: CallSite[];
   flushCalls: (CallSite & { kind: 'flushEvents' | 'close' })[];
-  dependencies: { name: string; range: string; packageJson: string }[];
+  dependencies: { name: string; range: string; packageJson: string; line: number }[]; // line added 2026-11-27: ED110 needs it
 }
 ```
 
@@ -420,3 +420,6 @@ General rules for every worker brief: read this spec first. Do not edit files ou
 | 2026-11-27 | Spec approved by owner | spec | n/a | Status → approved |
 | 2026-11-27 | M0 accepted (manager) | tests/fixtures/live/*.json (13), spec §API facts | all endpoints exercised live on 2.295.2 | Corrections: experiment value type must be `"string"`; unknown env key → 403 on experimentation paths (added `GET environments/{key}/` probe); all variants must be allocated; envs not auto-created; warehouse list is a plain array; `inference` omits control; `lift` is a fraction. 300 SDK identities → results with chance_to_win 0.99 |
 | 2026-11-27 | M1 accepted | package.json, package-lock.json, tsconfig*.json, vitest.config.ts, .gitignore, .nvmrc, src/cli.ts, src/version.ts, tests/cli.test.ts, .github/workflows/ci.yml | npm ci ✓, typecheck ✓, test 3/3 ✓, build ✓, --version/--help ✓, placeholder exit 2 ✓, npm audit 0 vulns | Owner decision: Node ≥22.12 (commander 15, vitest 5); TypeScript held at 5.9 (TS7 has no classic JS API). Manager glue: version bumps, .nvmrc 22, CI matrix 22/24 |
+| 2026-11-27 | M2.1 accepted | src/scan/files.ts, src/scan/parse.ts, tests/scan/files.test.ts, tests/scan/parse.test.ts | 36 tests ✓ | Manager glue: tests wrongly expected the Standard variant for .js (TS parses JS with the JSX variant); parseDiagnostics accessed via a typed helper |
+| 2026-11-27 | M2.3 accepted | src/scan/packages.ts, tests/scan/packages.test.ts | 7 tests ✓ | |
+| 2026-11-27 | M3 accepted | src/rules/{types,static,index,levenshtein}.ts, src/config.ts, src/report/{text,json,redact}.ts, tests/rules/*, tests/config.test.ts, tests/report/*, tests/helpers/facts.ts | typecheck ✓, 65 tests ✓ | Manager glue: config.test import depth. Manager-authored types: src/api/types.ts (LiveSnapshot from M0 fixtures), src/scan/types.ts; tsconfig excludes tests/fixtures |
