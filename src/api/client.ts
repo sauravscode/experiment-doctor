@@ -80,6 +80,9 @@ const MAX_PAGES = 50;
 /** Fixed diagnostic for a 2xx response whose body is not usable. */
 const MALFORMED_REASON = 'unexpected response shape from Flagsmith';
 
+/** Fixed diagnostic for a string continuation that cannot be followed. */
+const INCOMPLETE_REASON = 'incomplete paginated response from Flagsmith';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -299,9 +302,10 @@ export function createClient(opts: {
   }
 
   /**
-   * Fetches a paginated (or plain-array) list endpoint. `next` is only
-   * followed while it stays on the same origin as the configured API URL,
-   * so the API key is never sent to another host. Stops after MAX_PAGES.
+   * Fetches a paginated (or plain-array) list endpoint. A non-empty `next`
+   * string is followed only while it parses as an absolute URL on the same
+   * origin as the configured API URL, so the API key is never sent to another
+   * host. Follows at most MAX_PAGES pages per list.
    */
   async function getAll<T>(
     path: string,
@@ -335,6 +339,25 @@ export function createClient(opts: {
           if (!validate(item)) throw malformed(url, status);
           out.push(item as T);
         }
+
+        const next = body.next;
+        if (typeof next !== 'string' || next.length === 0) break;
+        if (page === MAX_PAGES - 1) {
+          throw errorFor('http', 'GET', url, status, INCOMPLETE_REASON);
+        }
+
+        let candidate: URL;
+        try {
+          candidate = new URL(next);
+        } catch {
+          throw errorFor('http', 'GET', url, status, INCOMPLETE_REASON);
+        }
+        if (candidate.origin !== baseOrigin) {
+          throw errorFor('http', 'GET', url, status, INCOMPLETE_REASON);
+        }
+
+        url = candidate;
+        continue;
       } else if (results === null) {
         // An explicit `results: null` is only a valid empty terminal page
         // when there is no continuation to follow.
@@ -347,16 +370,7 @@ export function createClient(opts: {
         throw malformed(url, status);
       }
 
-      const next = body.next;
-      if (typeof next === 'string' && next.length > 0) {
-        try {
-          url = new URL(next);
-        } catch {
-          break;
-        }
-      } else {
-        break;
-      }
+      break;
     }
 
     return out;

@@ -422,6 +422,40 @@ describe('runSimulate', () => {
     expect(created).toBe(false);
   });
 
+  it('masks the organisation key in the dry-run plan on stdout', async () => {
+    let created = false;
+    const box = makeIo(
+      {
+        env: {
+          FLAGSMITH_API_KEY: 'orgkey_ZZ9',
+          FLAGSMITH_ENVIRONMENT_KEY: 'env-key-1234',
+        },
+      },
+      () => {
+        created = true;
+        throw new Error('should not be called');
+      },
+    );
+
+    const code = await runSimulate(
+      {
+        flag: 'pricing_cta',
+        event: 'signup_completed',
+        rates: 'control=0.10,annual_first=0.16',
+        prefix: 'id-orgkey_ZZ9-',
+        users: '1',
+        yes: false,
+      },
+      box.io,
+    );
+
+    expect(code).toBe(2);
+    expect(box.stdout).toContain('identifiers id-***-1..id-***-1');
+    expect(box.stdout).not.toContain('orgkey_ZZ9');
+    expect(box.stdout).toContain('Re-run with --yes to send this synthetic traffic.');
+    expect(created).toBe(false);
+  });
+
   it('with --yes, runs the simulation, prints the table and returns 0', async () => {
     const client = makeFakeClient();
     let gotEnvKey = '';
@@ -453,6 +487,37 @@ describe('runSimulate', () => {
     expect(gotSdkUrl).toBe('http://localhost:8000/api/v1/');
     expect(gotEventsUrl).toBe('http://localhost:8000/api/');
     expect(client.closed).toBe(1);
+  });
+
+  it('masks the organisation key in the confirmed-run table on stdout', async () => {
+    const client = makeFakeClient({ assign: () => 'arm-orgkey_ZZ9' });
+    const box = makeIo(
+      {
+        env: {
+          FLAGSMITH_API_KEY: 'orgkey_ZZ9',
+          FLAGSMITH_ENVIRONMENT_KEY: 'env-key-1234',
+        },
+      },
+      () => client,
+    );
+
+    const code = await runSimulate(
+      {
+        flag: 'pricing_cta',
+        event: 'signup_completed',
+        rates: 'arm-orgkey_ZZ9=0',
+        users: '1',
+        prefix: 'id-orgkey_ZZ9-',
+        environmentKey: 'env-key-1234',
+        yes: true,
+      },
+      box.io,
+    );
+
+    expect(code).toBe(0);
+    expect(box.stdout).toContain('SYNTHETIC TRAFFIC');
+    expect(box.stdout).toContain('arm-***');
+    expect(box.stdout).not.toContain('orgkey_ZZ9');
   });
 
   it('returns 2 with a clear error when a variant is missing from --rates', async () => {

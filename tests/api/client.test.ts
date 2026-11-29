@@ -12,6 +12,7 @@ import type { LiveSnapshot } from '../../src/api/types.js';
 const KEY = 'org-key-super-secret-0001';
 const ENV = 'ENVKEY_FIXTURE';
 const MALFORMED_REASON = 'unexpected response shape from Flagsmith';
+const INCOMPLETE_REASON = 'incomplete paginated response from Flagsmith';
 
 function fixture(name: string): unknown {
   const file = path.resolve(import.meta.dirname, '../fixtures/live', `${name}.json`);
@@ -260,9 +261,9 @@ describe('pagination', () => {
     expect(snapshot.warehouses).toHaveLength(1);
   });
 
-  it('stops following next after 50 pages', async () => {
+  it('rejects a non-empty next continuation on the 50th page', async () => {
     let experimentRequests = 0;
-    const { fetch } = fetchMock([
+    const { fetch, requests } = fetchMock([
       probeRoute,
       (url) =>
         endsWith(url, `/environments/${ENV}/warehouse-connections/`) ? jsonResponse([]) : undefined,
@@ -283,20 +284,37 @@ describe('pagination', () => {
     ]);
     const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
 
-    const snapshot = await client.fetchSnapshot(ENV);
+    const err = await rejection(client.fetchSnapshot(ENV));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.kind).toBe('http');
+    expect(err.method).toBe('GET');
+    expect(err.host).toBe('localhost:8000');
+    expect(err.path).toContain('?page=50&page_size=1');
+    expect(err.status).toBe(200);
+    expect(err.message).toContain(INCOMPLETE_REASON);
+    expect(err.message).not.toContain('page=51');
     expect(experimentRequests).toBe(50);
-    expect(snapshot.experiments).toEqual([]);
-    expect(snapshot.metrics).toEqual([]);
+    expect(requests.every((url) => url.origin === 'http://localhost:8000')).toBe(true);
   });
 
-  it('does not follow a cross-origin next URL', async () => {
-    const { fetch, requests } = fetchMock([
+  it('accepts a terminal page 50', async () => {
+    let experimentRequests = 0;
+    const { fetch } = fetchMock([
       probeRoute,
       (url) =>
         endsWith(url, `/environments/${ENV}/warehouse-connections/`) ? jsonResponse([]) : undefined,
       (url) => {
         if (!endsWith(url, `/environments/${ENV}/experiments/`)) return undefined;
-        return jsonResponse({ count: 999, next: 'https://evil.example/steal', results: [] });
+        experimentRequests += 1;
+        const page = Number(new URLSearchParams(url.search).get('page') ?? '1');
+        if (page === 50) {
+          return jsonResponse({ count: 999, next: null, results: [] });
+        }
+        return jsonResponse({
+          count: 999,
+          next: `http://localhost:8000/api/v1/environments/${ENV}/experiments/?page=${page + 1}&page_size=1`,
+          results: [],
+        });
       },
       (url) =>
         endsWith(url, `/environments/${ENV}/experiment-metrics/`)
@@ -306,10 +324,48 @@ describe('pagination', () => {
     const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
 
     const snapshot = await client.fetchSnapshot(ENV);
+    expect(experimentRequests).toBe(50);
     expect(snapshot.experiments).toEqual([]);
-    expect(requests.every((url) => url.origin === 'http://localhost:8000')).toBe(true);
-    expect(requests.filter((url) => url.pathname.endsWith('/experiments/'))).toHaveLength(1);
+    expect(snapshot.metrics).toEqual([]);
   });
+
+  const unusableNextCases: { name: string; next: string; status?: number; marker?: string }[] = [
+    { name: 'an absolute cross-origin next URL', next: 'https://evil.example/steal', marker: 'evil.example' },
+    { name: 'an unparseable next URL', next: 'http://[', marker: 'http://[' },
+    { name: 'a protocol-relative next URL', next: '//evil.example/x', marker: 'evil.example' },
+    { name: 'a same-host different-port next URL', next: 'http://localhost:9999/x', status: 206, marker: '9999' },
+  ];
+
+  for (const { name, next, status, marker } of unusableNextCases) {
+    it(`rejects ${name}`, async () => {
+      const { fetch, requests } = fetchMock([
+        probeRoute,
+        (url) =>
+          endsWith(url, `/environments/${ENV}/warehouse-connections/`) ? jsonResponse([]) : undefined,
+        (url) => {
+          if (!endsWith(url, `/environments/${ENV}/experiments/`)) return undefined;
+          return jsonResponse({ count: 999, next, results: [] }, status ?? 200);
+        },
+        (url) =>
+          endsWith(url, `/environments/${ENV}/experiment-metrics/`)
+            ? jsonResponse({ count: 0, next: null, results: [] })
+            : undefined,
+      ]);
+      const client = createClient({ apiUrl: 'http://localhost:8000', apiKey: KEY, fetch });
+
+      const err = await rejection(client.fetchSnapshot(ENV));
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.kind).toBe('http');
+      expect(err.method).toBe('GET');
+      expect(err.host).toBe('localhost:8000');
+      expect(err.path).toContain(`/environments/${ENV}/experiments/`);
+      expect(err.status).toBe(status ?? 200);
+      expect(err.message).toContain(INCOMPLETE_REASON);
+      if (marker !== undefined) expect(err.message).not.toContain(marker);
+      expect(requests.every((url) => url.origin === 'http://localhost:8000')).toBe(true);
+      expect(requests.filter((url) => url.pathname.endsWith('/experiments/'))).toHaveLength(1);
+    });
+  }
 });
 
 describe('completed experiments', () => {
@@ -529,6 +585,14 @@ describe('malformed successful responses', () => {
               results: null,
               next: 'http://localhost:8000/api/v1/environments/ENVKEY_FIXTURE/experiments/?page=2',
             })
+          : undefined,
+      path: '/environments/ENVKEY_FIXTURE/experiments/',
+    },
+    {
+      name: 'null list results paired with an empty continuation',
+      route: (url) =>
+        endsWith(url, `/environments/${ENV}/experiments/`)
+          ? jsonResponse({ results: null, next: '' })
           : undefined,
       path: '/environments/ENVKEY_FIXTURE/experiments/',
     },

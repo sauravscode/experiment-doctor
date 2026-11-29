@@ -454,6 +454,48 @@ describe('runCheck', () => {
     expect(box.stderr).not.toContain('    at ');
   });
 
+  it('treats an unusable experiments-list continuation as ED201 and exits 2 without leaking the key', async () => {
+    const unusableContinuation: Router = (url) =>
+      endsWith(url, `/environments/${ENV}/experiments/`)
+        ? jsonResponse({ count: 999, next: 'https://evil.example/steal', results: [] })
+        : undefined;
+
+    const box = makeIo({
+      env: {
+        FLAGSMITH_API_URL: LIVE_API_URL,
+        FLAGSMITH_API_KEY: LIVE_API_KEY,
+        FLAGSMITH_ENVIRONMENT_KEY: ENV,
+      },
+      fetch: fetchMock([unusableContinuation, ...liveRoutes()]),
+    });
+
+    const code = await runCheck(
+      brokenShop,
+      { format: 'json', failOn: 'never', scan: true, ignore: [] },
+      box.io,
+    );
+
+    expect(code).toBe(2);
+    const parsed = JSON.parse(box.stdout) as {
+      findings: { ruleId: string; message: string }[];
+    };
+    expect(parsed.findings.map((finding) => finding.ruleId).sort()).toEqual([
+      'ED102',
+      'ED104',
+      'ED106',
+      'ED108',
+      'ED109',
+      'ED110',
+      'ED201',
+    ]);
+
+    const ed201 = parsed.findings.find((finding) => finding.ruleId === 'ED201');
+    expect(ed201?.message).toContain('incomplete paginated response from Flagsmith');
+    expect(box.stdout).not.toContain('evil.example');
+    expect(box.stdout).not.toContain(LIVE_API_KEY);
+    expect(box.stderr).not.toContain(LIVE_API_KEY);
+  });
+
   it('reports only ED201 for malformed live data with --no-scan', async () => {
     const nullDetail: Router = (url) =>
       endsWith(url, '/experiments/1/') ? jsonResponse(null) : undefined;

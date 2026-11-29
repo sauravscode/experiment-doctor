@@ -200,7 +200,9 @@ export async function runSimulate(
     createClient?: (envKey: string, sdkUrl: string, eventsUrl: string) => SimClient;
   },
 ): Promise<0 | 2> {
-  const stderr = makeDiagnosticWriter(io, [io.env.FLAGSMITH_API_KEY]);
+  const secrets = [io.env.FLAGSMITH_API_KEY];
+  const stderr = makeDiagnosticWriter(io, secrets);
+  const stdout = (s: string) => io.stdout(redact(s, secrets));
 
   let parsed: ParsedSimulateArgs;
   try {
@@ -213,15 +215,15 @@ export async function runSimulate(
   const { options, environmentKey, sdkApiUrl, eventsUrl, yes } = parsed;
 
   if (!yes) {
-    io.stdout(describePlan(options, { environmentKey, sdkApiUrl, eventsUrl }));
-    io.stdout('\nRe-run with --yes to send this synthetic traffic.\n');
+    stdout(describePlan(options, { environmentKey, sdkApiUrl, eventsUrl }));
+    stdout('\nRe-run with --yes to send this synthetic traffic.\n');
     return 2;
   }
 
   try {
     const client = (io.createClient ?? createSdkClient)(environmentKey, sdkApiUrl, eventsUrl);
     const result = await runSimulation(client, options);
-    io.stdout(renderSimulation(result, options));
+    stdout(renderSimulation(result, options));
     return 0;
   } catch (err) {
     if (err instanceof SimulateError) {

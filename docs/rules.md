@@ -246,7 +246,7 @@ ED111  App.tsx:40:5  Experiment flag read without recording exposure
 
 **Severity:** error
 
-**Fires when:** the first Admin API request fails with a network error, a timeout (15 s), HTTP 401, or the API returns a malformed successful response (the constant reason `unexpected response shape from Flagsmith`). The message includes the host and status, never the API key.
+**Fires when:** a live Admin API request fails with a network error or timeout (15 s), returns HTTP 401, returns a malformed successful response (the constant reason `unexpected response shape from Flagsmith`), or a non-empty `next` continuation cannot be followed — an unparseable link, a cross-origin link, or a further string continuation on the 50th fetched page (the constant reason `incomplete paginated response from Flagsmith`). The message includes the supplying host, path, and status when the status is available, never the API key. Distinct 403/404 cases are ED202.
 
 **Why it matters:** without a reachable, authenticated API the live checks cannot run. The doctor still prints any static findings and exits with code 2.
 
@@ -551,7 +551,7 @@ ED214  -  Sample ratio mismatch
 
 **Severity:** info
 
-**Fires when:** a variant's `chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, the lift as a percentage, and the confidence interval. Not reported when the same results show a sample ratio mismatch (ED214).
+**Fires when:** a variant's `chance_to_win >= 0.95` for the experiment's first metric. The message includes the variant key, the lift as a percentage, and the confidence interval. Not reported when the same results show a sample ratio mismatch (ED214), and a running experiment's winner is suppressed when its parseable `as_of` is more than 24 hours old (even if ED216 is configured off).
 
 **Why it matters:** this is the happy finding — the experiment has a clear winner and you can ship it.
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../src/api/client.js';
 import type {
   ExperimentDetail,
@@ -434,6 +434,15 @@ describe('ED214', () => {
 });
 
 describe('ED215', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T13:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('reports the winning variant with lift and CI from populated results', () => {
     const findings = runLive('ED215', snapshot({ experiments: [runningDetail], results: { 1: populatedResults } }));
     expect(findings).toHaveLength(1);
@@ -470,6 +479,15 @@ describe('ED215', () => {
 });
 
 describe('ED214/ED215 SRM exclusion', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T13:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('reports ED214 only for the SRM experiment and ED215 only for the boundary experiment', () => {
     const srm = experimentCopy(11);
     const boundary = experimentCopy(12);
@@ -548,6 +566,83 @@ describe('ED216', () => {
       snapshot: snapshot({ experiments: [runningDetail], results: { 1: { ...stale, as_of: null } } }),
     };
     expect(rules.find((rule) => rule.id === 'ED216')!.run(ctx)).toHaveLength(0);
+  });
+});
+
+describe('ED215/ED216 staleness boundary', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T13:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reports ED216 only for the >24h record and ED215 only for the exactly-24h record', () => {
+    const staleId = 21;
+    const boundaryId = 22;
+    const snap = snapshot({
+      experiments: [experimentCopy(staleId), experimentCopy(boundaryId)],
+      results: {
+        [staleId]: { ...resultsRecord(winningPayload(null, 0.99)), as_of: '2026-11-26T12:00:00Z' },
+        [boundaryId]: { ...resultsRecord(winningPayload(null, 0.99)), as_of: '2026-11-26T13:00:00Z' },
+      },
+    });
+
+    expect(runLive('ED216', snap).map((finding) => finding.experiment?.id)).toEqual([staleId]);
+    expect(runLive('ED215', snap).map((finding) => finding.experiment?.id)).toEqual([boundaryId]);
+  });
+
+  it('suppresses only the stale ED216 when ED216 is configured off', () => {
+    const staleId = 23;
+    const boundaryId = 24;
+    const snap = snapshot({
+      experiments: [experimentCopy(staleId), experimentCopy(boundaryId)],
+      results: {
+        [staleId]: { ...resultsRecord(winningPayload(null, 0.99)), as_of: '2026-11-26T12:00:00Z' },
+        [boundaryId]: { ...resultsRecord(winningPayload(null, 0.99)), as_of: '2026-11-26T13:00:00Z' },
+      },
+    });
+
+    const findings = runRules(null, snap, { ED216: 'off' });
+    expect(findings.filter((finding) => finding.ruleId === 'ED216')).toHaveLength(0);
+    expect(
+      findings
+        .filter((finding) => finding.ruleId === 'ED215')
+        .map((finding) => finding.experiment?.id),
+    ).toEqual([boundaryId]);
+  });
+
+  it('shares one clock sample per context, then resamples for a new context', () => {
+    let calls = 0;
+    const rules = createLiveRules(() => {
+      const value =
+        calls === 0
+          ? new Date('2026-11-27T13:00:00.000Z')
+          : new Date('2026-11-27T13:00:00.001Z');
+      calls += 1;
+      return value;
+    });
+
+    const experiment = experimentCopy(31);
+    const snap = snapshot({
+      experiments: [experiment],
+      results: {
+        31: { ...resultsRecord(winningPayload(null, 0.99)), as_of: '2026-11-26T13:00:00.000Z' },
+      },
+    });
+
+    const ctx: RuleContext = { facts: null, snapshot: snap };
+    const ed215 = rules.find((rule) => rule.id === 'ED215')!;
+    const ed216 = rules.find((rule) => rule.id === 'ED216')!;
+    expect(ed215.run(ctx).map((finding) => finding.experiment?.id)).toEqual([31]);
+    expect(ed216.run(ctx)).toHaveLength(0);
+
+    const ctx2: RuleContext = { facts: null, snapshot: snap };
+    expect(ed215.run(ctx2)).toHaveLength(0);
+    expect(ed216.run(ctx2).map((finding) => finding.experiment?.id)).toEqual([31]);
+    expect(calls).toBeGreaterThanOrEqual(2);
   });
 });
 

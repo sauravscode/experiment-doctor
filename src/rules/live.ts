@@ -4,6 +4,7 @@ import type {
   LiveSnapshot,
   Metric,
   ResultsPayload,
+  ResultsRecord,
 } from '../api/types.js';
 import { ApiError } from '../api/client.js';
 import { levenshtein } from './levenshtein.js';
@@ -114,6 +115,26 @@ function valueLabel(value: string | number | boolean | null): string {
 }
 
 export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const referenceTimes = new WeakMap<RuleContext, number>();
+
+  /** One clock sample per `runRules` invocation, shared by ED215 and ED216. */
+  function referenceTime(ctx: RuleContext): number {
+    const cached = referenceTimes.get(ctx);
+    if (cached !== undefined) return cached;
+    const sampled = now().getTime();
+    referenceTimes.set(ctx, sampled);
+    return sampled;
+  }
+
+  /** True when a present record's parseable `as_of` is strictly older than 24h. */
+  function isStale(record: ResultsRecord, ctx: RuleContext): boolean {
+    if (record.as_of === null) return false;
+    const asOf = Date.parse(record.as_of);
+    if (Number.isNaN(asOf)) return false;
+    return referenceTime(ctx) - asOf > DAY_MS;
+  }
+
   const ED111: Rule = {
     id: 'ED111',
     title: 'Experiment flag read without recording exposure',
@@ -589,6 +610,7 @@ export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
       for (const experiment of snapshot.experiments) {
         const record = snapshot.results[experiment.id];
         if (record === undefined || record === null || record.payload === null) continue;
+        if (experiment.status === 'running' && isStale(record, ctx)) continue;
         if (hasSampleRatioMismatch(record.payload)) continue;
 
         const firstLink = experiment.metrics[0];
@@ -618,8 +640,6 @@ export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
     },
   };
 
-  const DAY_MS = 24 * 60 * 60 * 1000;
-
   const ED216: Rule = {
     id: 'ED216',
     title: 'Results are stale',
@@ -635,9 +655,7 @@ export function createLiveRules(now: () => Date = () => new Date()): Rule[] {
         if (experiment.status !== 'running') continue;
         const record = snapshot.results[experiment.id];
         if (record === undefined || record === null || record.as_of === null) continue;
-        const asOf = Date.parse(record.as_of);
-        if (Number.isNaN(asOf)) continue;
-        if (now().getTime() - asOf <= DAY_MS) continue;
+        if (!isStale(record, ctx)) continue;
 
         findings.push(
           makeFinding(
